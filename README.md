@@ -1,7 +1,20 @@
 # Tipp den Richtigen ⚽
 
 Fussball-Tippspiel ohne Geld: Liga wählen, Resultate tippen, Punkte sammeln, in der Rangliste aufsteigen.
-Ligen aus Europa und Nordafrika, Live-Daten von [API-Football](https://www.api-football.com).
+12 Ligen mit Original-Wappen, Live-Daten von [API-Football](https://www.api-football.com):
+Süper Lig (TUR), Premier League (ENG), Ligue 1 (FRA), La Liga (ESP), Super League (SUI), Bundesliga (AUT),
+Serie A (ITA), Superliga (KOS), Premiership (SCO), Botola Pro (MAR), Premier League (EGY), Saudi Pro League (KSA).
+
+## Ablauf
+
+1. **Hauptmenü**: oben deine Tippeinsätze (offene, laufende und ausgewertete Tipps mit Punkten), darunter alle Ligen
+2. **Liga wählen**: die anstehenden Spiele mit den Wappen beider Vereine, Quoten und Tipp-Eingabe
+
+## Wappen
+
+Liga- und Vereinswappen liegen lokal in `static/crests/` (`leagues/<liga-id>.png`, `teams/<team-id>.png`).
+Die Dateinamen sind die IDs von API-Football, darum passen sie im Demo- und im Live-Modus.
+Fehlt ein Wappen lokal (z. B. neu aufgestiegener Verein), nimmt die App das Logo, das API-Football mitliefert.
 
 ## Starten
 
@@ -44,6 +57,7 @@ Alles anpassbar in `config.py`.
 ```
 app.py                 Flask-Routen (REST-API + Seite)
 config.py              Ligen, Punkte, Ränge, Cache-Zeiten
+crests.py              Pfade der Original-Wappen (lokal, sonst API-Football)
 db.py                  SQLite-Schema (users, fixtures, tips, api_cache)
 scoring.py             Punkte + Ränge (ohne Flask, gut testbar)
 services.py            Spiele synchronisieren, Live-Update, Tipps auswerten

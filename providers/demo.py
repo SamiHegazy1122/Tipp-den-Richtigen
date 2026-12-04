@@ -5,23 +5,72 @@ So kannst du Frontend, Tippen, Punkte und Animation testen, ohne Requests zu ver
 import random
 from datetime import datetime, timedelta, timezone
 
+import crests
 from db import connect
 
+# Echte Vereine der Saison mit ihrer API-Football-ID (= Dateiname des Wappens in static/crests/teams)
 TEAMS = {
-    2:   ["Real Madrid", "FC Barcelona", "Bayern München", "Manchester City", "Paris SG", "Inter", "Arsenal", "Liverpool", "BVB", "Juventus"],
-    207: ["FC Basel", "BSC Young Boys", "FC Zürich", "Servette", "FC Lugano", "FC St. Gallen", "FC Luzern", "Grasshoppers", "FC Sion", "FC Winterthur"],
-    78:  ["Bayern München", "Borussia Dortmund", "Bayer Leverkusen", "RB Leipzig", "VfB Stuttgart", "Eintracht Frankfurt", "SC Freiburg", "Werder Bremen", "Union Berlin", "VfL Wolfsburg"],
-    39:  ["Arsenal", "Liverpool", "Manchester City", "Chelsea", "Manchester United", "Tottenham", "Newcastle", "Aston Villa", "Brighton", "West Ham"],
-    140: ["Real Madrid", "FC Barcelona", "Atlético Madrid", "Athletic Club", "Real Sociedad", "Villarreal", "Real Betis", "Sevilla", "Valencia", "Girona"],
-    135: ["Inter", "AC Milan", "Juventus", "Napoli", "AS Roma", "Lazio", "Atalanta", "Fiorentina", "Bologna", "Torino"],
-    61:  ["Paris SG", "Olympique Marseille", "AS Monaco", "OGC Nice", "Olympique Lyon", "LOSC Lille", "RC Lens", "Stade Rennais", "RC Strasbourg", "Nantes"],
-    88:  ["Ajax", "PSV", "Feyenoord", "AZ Alkmaar", "FC Twente", "FC Utrecht", "Sparta Rotterdam", "NEC", "Heerenveen", "Go Ahead Eagles"],
-    94:  ["Benfica", "FC Porto", "Sporting CP", "SC Braga", "Vitória SC", "Rio Ave", "Famalicão", "Estoril", "Moreirense", "Casa Pia"],
-    200: ["Raja Casablanca", "Wydad Casablanca", "AS FAR Rabat", "RS Berkane", "FUS Rabat", "Maghreb Fès", "Hassania Agadir", "Ittihad Tanger", "MAS Fès", "Olympique Safi"],
-    233: ["Al Ahly", "Zamalek", "Pyramids FC", "Al Masry", "Future FC", "Ismaily", "Smouha", "ENPPI", "El Gouna", "Ceramica Cleopatra"],
-    202: ["Espérance Tunis", "Club Africain", "Étoile du Sahel", "CS Sfaxien", "US Monastir", "Stade Tunisien", "CA Bizertin", "US Ben Guerdane", "JS Kairouan", "AS Marsa"],
-    186: ["MC Alger", "CR Belouizdad", "JS Kabylie", "USM Alger", "CS Constantine", "ES Sétif", "MC Oran", "Paradou AC", "ASO Chlef", "JS Saoura"],
+    39: [  # Premier League (ENG)
+        ("Arsenal", 42), ("Liverpool", 40), ("Manchester City", 50), ("Chelsea", 49), ("Manchester United", 33),
+        ("Tottenham", 47), ("Newcastle", 34), ("Aston Villa", 66), ("Brighton", 51), ("Everton", 45),
+        ("Crystal Palace", 52), ("Fulham", 36),
+    ],
+    61: [  # Ligue 1 (FRA)
+        ("Paris SG", 85), ("Olympique Marseille", 81), ("AS Monaco", 91), ("OGC Nice", 84),
+        ("Olympique Lyon", 80), ("LOSC Lille", 79), ("RC Lens", 116), ("Stade Brestois", 106),
+        ("FC Lorient", 97), ("Le Havre AC", 111), ("AJ Auxerre", 108), ("Angers SCO", 77),
+    ],
+    140: [  # La Liga (ESP)
+        ("Real Madrid", 541), ("FC Barcelona", 529), ("Atlético Madrid", 530), ("Athletic Club", 531),
+        ("Real Sociedad", 548), ("Villarreal", 533), ("Real Betis", 543), ("Sevilla", 536), ("Valencia", 532),
+        ("Celta Vigo", 538), ("Getafe", 546), ("Espanyol", 540),
+    ],
+    207: [  # Super League (SUI)
+        ("FC Basel", 551), ("BSC Young Boys", 565), ("FC Zürich", 783), ("Servette FC", 2184),
+        ("FC Lugano", 606), ("FC St. Gallen", 1011), ("FC Luzern", 644), ("Grasshoppers", 1013),
+        ("FC Sion", 630), ("Lausanne-Sport", 1014), ("FC Thun", 1012), ("FC Winterthur", 2180),
+    ],
+    218: [  # Bundesliga (AUT)
+        ("RB Salzburg", 571), ("Rapid Wien", 781), ("Austria Wien", 601), ("Sturm Graz", 637), ("LASK", 1026),
+        ("Wolfsberger AC", 1025), ("TSV Hartberg", 1072), ("SCR Altach", 618), ("SV Ried", 1028),
+        ("Grazer AK", 4256),
+    ],
+    135: [  # Serie A (ITA)
+        ("Inter", 505), ("AC Milan", 489), ("Juventus", 496), ("Napoli", 492), ("AS Roma", 497), ("Lazio", 487),
+        ("Atalanta", 499), ("Fiorentina", 502), ("Bologna", 500), ("Torino", 503), ("Como", 895),
+        ("Genoa", 495),
+    ],
+    664: [  # Superliga (KOS)
+        ("Ballkani", 12733), ("Drita", 14281), ("Prishtina", 680), ("Gjilani", 12772), ("Llapi", 14395),
+        ("Malisheva", 15576), ("Dukagjini", 14393), ("Drenica", 14392), ("Feronikeli", 4132),
+        ("Vushtrria", 14396),
+    ],
+    203: [  # Süper Lig (TUR)
+        ("Galatasaray", 645), ("Fenerbahçe", 611), ("Beşiktaş", 549), ("Trabzonspor", 998), ("Başakşehir", 564),
+        ("Samsunspor", 3603), ("Kasımpaşa", 1004), ("Alanyaspor", 996), ("Gaziantep FK", 3573),
+        ("Eyüpspor", 3588), ("Gençlerbirliği", 997), ("Amedspor", 3579),
+    ],
+    200: [  # Botola Pro (MAR)
+        ("Raja Casablanca", 976), ("Wydad Casablanca", 968), ("AS FAR Rabat", 969), ("RS Berkane", 962),
+        ("FUS Rabat", 977), ("Hassania Agadir", 973), ("Ittihad Tanger", 974), ("Maghreb Fès", 3453),
+        ("Kawkab Marrakech", 971), ("DH El Jadida", 964),
+    ],
+    233: [  # Premier League (EGY)
+        ("Al Ahly", 1577), ("Zamalek", 1040), ("Pyramids FC", 1036), ("Al Masry", 1031),
+        ("Al Ittihad Alexandria", 1572), ("Al Mokawloon", 1575), ("Ceramica Cleopatra", 14651),
+        ("El Gouna", 1574), ("ENPPI", 1037), ("El Qanah", 13822),
+    ],
+    307: [  # Saudi Pro League (KSA)
+        ("Al-Hilal", 2932), ("Al-Nassr", 2939), ("Al-Ittihad", 2938), ("Al-Ahli", 2929), ("Al-Qadsiah", 2933),
+        ("Al-Taawoun", 2936), ("Al-Ettifaq", 2934), ("Al-Fateh", 2931), ("Al-Fayha", 2944), ("Al-Hazem", 2945),
+    ],
+    179: [  # Premiership (SCO)
+        ("Celtic", 247), ("Rangers", 257), ("Aberdeen", 252), ("Hearts", 254), ("Hibernian", 249),
+        ("Motherwell", 256), ("Kilmarnock", 250), ("St Mirren", 251), ("Dundee", 253), ("Dundee United", 1386),
+    ],
 }
+
+CREST = {name: crests.team_logo(team_id) for teams in TEAMS.values() for name, team_id in teams}
 
 FINISHED = {"FT", "AET", "PEN"}
 
@@ -51,15 +100,15 @@ class DemoProvider:
 
     def _generate(self, conn, league_id):
         rng = random.Random(league_id * 7 + _now().toordinal())
-        teams = TEAMS.get(league_id, TEAMS[207])[:]
+        teams = [name for name, _ in TEAMS.get(league_id, TEAMS[207])]
         rng.shuffle(teams)
         base = _now().replace(minute=0, second=0, microsecond=0)
         existing = conn.execute("SELECT COUNT(*) FROM fixtures WHERE league_id=?", (league_id,)).fetchone()[0]
         start_id = league_id * 100000 + existing
         slots = [timedelta(minutes=-38), timedelta(hours=3), timedelta(hours=5), timedelta(days=1, hours=2),
                  timedelta(days=1, hours=4), timedelta(days=2, hours=3), timedelta(days=3), timedelta(days=4, hours=1)]
-        for n, delta in enumerate(slots):
-            home, away = teams[n % len(teams)], teams[(n + 5) % len(teams)]  # jede Paarung nur einmal
+        for n, delta in enumerate(slots[: len(teams) // 2]):
+            home, away = teams[2 * n], teams[2 * n + 1]  # jeder Verein spielt nur einmal pro Runde
             o1, ox, o2 = _rand_odds(rng)
             live = n == 0
             conn.execute(
@@ -67,15 +116,27 @@ class DemoProvider:
                    home_name, home_logo, away_name, away_logo, goals_home, goals_away, odd_home, odd_draw, odd_away)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (start_id + n, league_id, 2026, "Demo-Runde", _iso(base + delta if not live else _now() + delta),
-                 "1H" if live else "NS", 38 if live else None, home, None, away, None,
+                 "1H" if live else "NS", 38 if live else None, home, CREST.get(home), away, CREST.get(away),
                  1 if live else None, 0 if live else None, o1, ox, o2),
             )
+        conn.commit()
+
+    @staticmethod
+    def _fill_crests(conn, league_id):
+        """Ältere Demo-Spiele (ohne Wappen gespeichert) nachträglich mit Original-Wappen versehen."""
+        for side in ("home", "away"):
+            rows = conn.execute(f"SELECT id, {side}_name FROM fixtures WHERE league_id=? AND {side}_logo IS NULL",
+                                (league_id,)).fetchall()
+            for r in rows:
+                if CREST.get(r[1]):
+                    conn.execute(f"UPDATE fixtures SET {side}_logo=? WHERE id=?", (CREST[r[1]], r[0]))
         conn.commit()
 
     def get_fixtures(self, league_id):
         conn = connect()
         if not conn.execute("SELECT 1 FROM fixtures WHERE league_id=? AND status='NS' LIMIT 1", (league_id,)).fetchone():
             self._generate(conn, league_id)
+        self._fill_crests(conn, league_id)
         rows = self._rows(conn, "league_id=?", (league_id,))
         conn.close()
         return rows

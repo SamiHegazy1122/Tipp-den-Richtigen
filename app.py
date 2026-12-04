@@ -9,6 +9,7 @@ from flask import Flask, jsonify, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import config
+import crests
 import scoring
 import services
 from db import close_db, get_db, init_db
@@ -120,8 +121,7 @@ def mark_seen():
 # ---------------------------------------------------------------- Ligen & Spiele
 @app.get("/api/leagues")
 def leagues():
-    return jsonify([{**l, "logo": f"https://media.api-sports.io/football/leagues/{l['id']}.png"}
-                    for l in config.LEAGUES])
+    return jsonify([{**l, "logo": crests.league_logo(l["id"])} for l in config.LEAGUES])
 
 
 @app.get("/api/leagues/<int:league_id>/fixtures")
@@ -185,7 +185,13 @@ def my_tips():
                   f.away_name, f.away_logo, f.goals_home, f.goals_away
            FROM tips t JOIN fixtures f ON f.id=t.fixture_id
            WHERE t.user_id=? ORDER BY f.kickoff DESC LIMIT 100""", (session["user_id"],))
-    return jsonify([{**dict(r), "league": LEAGUES_BY_ID.get(r["league_id"], {}).get("name")} for r in rows])
+    out = []
+    for r in rows:
+        league = LEAGUES_BY_ID.get(r["league_id"], {})
+        out.append({**dict(r), "league": league.get("name"), "league_code": league.get("code"),
+                    "league_logo": crests.league_logo(r["league_id"]) if league else None,
+                    "live": r["status"] in services.LIVE})
+    return jsonify(out)
 
 
 # ---------------------------------------------------------------- Rangliste
@@ -219,7 +225,8 @@ def demo_finish():
 @app.get("/api/config")
 def public_config():
     return jsonify(points_exact=config.POINTS_EXACT, points_tendency=config.POINTS_TENDENCY,
-                   ranks=[{"min": m, "name": n, "icon": i} for m, n, i in config.RANKS])
+                   ranks=[{"min": m, "name": n, "icon": i} for m, n, i in config.RANKS],
+                   regions=config.REGIONS)
 
 
 if __name__ == "__main__":
