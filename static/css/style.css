@@ -123,6 +123,7 @@ a { color: inherit; }
 .match:first-child { border-top: 0; }
 .match.is-live { background: linear-gradient(90deg, rgba(63,208,255,.12), transparent 40%); }
 .time { font: 600 1.05rem var(--cond); color: var(--muted); }
+.time.off { font-size: .9rem; color: var(--red); }
 .live-badge { display: inline-flex; align-items: center; gap: .3rem; font: 700 .95rem var(--cond); color: #0077a8; }
 .live-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); animation: pulse 1.4s infinite; }
 @keyframes pulse { 50% { opacity: .25; } }

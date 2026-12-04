@@ -1,7 +1,7 @@
 # Tipp den Richtigen ⚽
 
 Fussball-Tippspiel ohne Geld: Liga wählen, Resultate tippen, Punkte sammeln, in der Rangliste aufsteigen.
-12 Ligen mit Original-Wappen, Live-Daten von [API-Football](https://www.api-football.com):
+12 Ligen mit Original-Wappen und echten Spielen in Echtzeit (Daten von [TheSportsDB](https://www.thesportsdb.com), gratis):
 Süper Lig (TUR), Premier League (ENG), Ligue 1 (FRA), La Liga (ESP), Super League (SUI), Bundesliga (AUT),
 Serie A (ITA), Superliga (KOS), Premiership (SCO), Botola Pro (MAR), Premier League (EGY), Saudi Pro League (KSA).
 
@@ -13,8 +13,8 @@ Serie A (ITA), Superliga (KOS), Premiership (SCO), Botola Pro (MAR), Premier Lea
 ## Wappen
 
 Liga- und Vereinswappen liegen lokal in `static/crests/` (`leagues/<liga-id>.png`, `teams/<team-id>.png`).
-Die Dateinamen sind die IDs von API-Football, darum passen sie im Demo- und im Live-Modus.
-Fehlt ein Wappen lokal (z. B. neu aufgestiegener Verein), nimmt die App das Logo, das API-Football mitliefert.
+Die Dateinamen sind die IDs von API-Football; `static/crests/tsdb_teams.json` ordnet die Vereine von TheSportsDB zu.
+Fehlt ein Wappen lokal (z. B. neu aufgestiegener Verein), nimmt die App das Wappen, das die Datenquelle mitliefert.
 
 ## Starten
 
@@ -25,18 +25,27 @@ pip install -r requirements.txt
 python app.py                      # -> http://localhost:5000
 ```
 
-Ohne API-Key läuft die App im **Demo-Modus** (Testspiele + Button "Getippte Spiele jetzt beenden",
-damit du Punkte und Animation sofort testen kannst).
+## Echtzeit-Daten
 
-## Live-Daten einschalten
+Standardmässig holt die App **echte Spielpläne, Resultate und Live-Stände** von TheSportsDB – ohne Anmeldung, ohne Key:
 
-1. Gratis-Key holen: https://dashboard.api-football.com/register
-2. `.env.example` nach `.env` kopieren und `API_FOOTBALL_KEY=...` eintragen
-3. `tippspiel.db` löschen (Demo-Spiele weg) und neu starten
+- Ein Hintergrund-Abgleich lädt alle 12 Ligen und hält sie aktuell: Spielpläne alle 30 Minuten,
+  Live-Stände alle 90 Sekunden (nur wenn gerade ein Spiel läuft). Seitenaufrufe warten nie auf die API.
+- **Erster Start:** Der Gratis-Zugang erlaubt nur wenige Anfragen pro Minute. Die Spielpläne aller Ligen
+  sind nach ein paar Minuten da, die Quoten nach und nach (bis ca. 45 Minuten). Danach liegt alles im Cache
+  (`tippspiel.db`) und ein Neustart ist sofort bereit.
+- **Quoten:** TheSportsDB liefert keine Wettquoten. Die App berechnet faire 1/X/2-Quoten aus allen Resultaten
+  der laufenden Saison (Poisson-Modell in `odds.py`). Ohne genug Daten gilt die Standard-Quote 2.0.
+- Alte Demo-Testspiele werden beim Start automatisch aus der Datenbank entfernt.
 
-Free Plan = 100 Requests/Tag. Darum wird alles gecacht (`config.py`):
-Saison 24 h, Spiele 3 h, Quoten 6 h, Live 120 s – und Live wird nur abgefragt, wenn wirklich ein Spiel läuft.
-Für echtes Live (15–30 s) brauchst du den Pro Plan.
+### Andere Datenquellen (`.env`)
+
+| Einstellung | Wirkung |
+|---|---|
+| `DATA_SOURCE=thesportsdb` | Standard: echte Daten, gratis |
+| `API_FOOTBALL_KEY=...` | API-Football statt TheSportsDB (mit echten Buchmacher-Quoten). Achtung: Free Plan = 100 Requests/Tag |
+| `THESPORTSDB_KEY=...` | eigener (Premium-)Key von TheSportsDB: mehr Anfragen pro Minute, schnellerer Erst-Abgleich |
+| `DATA_SOURCE=demo` | erfundene Testspiele + Button "Getippte Spiele jetzt beenden" zum Testen der Animation |
 
 ## Punktesystem
 

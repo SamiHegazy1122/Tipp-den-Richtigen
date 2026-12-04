@@ -10,26 +10,34 @@ SECRET_KEY = os.getenv("SECRET_KEY", "dev-bitte-aendern")
 DATABASE = os.getenv("DATABASE", os.path.join(os.path.dirname(__file__), "tippspiel.db"))
 TIMEZONE = "Europe/Zurich"
 
-# Ohne API-Key läuft die App im Demo-Modus (Fake-Spiele, zum Entwickeln).
+# Datenquelle für Spiele und Resultate:
+#   "thesportsdb"  echte Spielpläne, Resultate und Live-Stände – gratis, ohne Anmeldung (Standard)
+#   "apifootball"  API-Football, braucht API_FOOTBALL_KEY (wird automatisch genommen, wenn ein Key gesetzt ist)
+#   "demo"         erfundene Testspiele zum Entwickeln
 API_FOOTBALL_KEY = os.getenv("API_FOOTBALL_KEY", "").strip()
-DEMO_MODE = not API_FOOTBALL_KEY
 API_FOOTBALL_URL = "https://v3.football.api-sports.io"
+DATA_SOURCE = os.getenv("DATA_SOURCE", "apifootball" if API_FOOTBALL_KEY else "thesportsdb").strip().lower()
+DEMO_MODE = DATA_SOURCE == "demo"
+
+# TheSportsDB: "123" ist der öffentliche Gratis-Key (nur wenige Requests pro Minute, darum Hintergrund-Abgleich).
+THESPORTSDB_KEY = os.getenv("THESPORTSDB_KEY", "123").strip()
+THESPORTSDB_URL = f"https://www.thesportsdb.com/api/v1/json/{THESPORTSDB_KEY}"
 
 # --- Ligen (IDs von API-Football) -------------------------------------------
-# IDs prüfen: GET /leagues?id=203   Wappen liegen lokal in static/crests/leagues/<id>.png
+# id = Liga-ID von API-Football (Wappen: static/crests/leagues/<id>.png), tsdb = Liga-ID von TheSportsDB
 LEAGUES = [
-    {"id": 203, "name": "Süper Lig",        "country": "Türkei",          "code": "TUR", "region": "Europa"},
-    {"id": 39,  "name": "Premier League",   "country": "England",         "code": "ENG", "region": "Europa"},
-    {"id": 61,  "name": "Ligue 1",          "country": "Frankreich",      "code": "FRA", "region": "Europa"},
-    {"id": 140, "name": "La Liga",          "country": "Spanien",         "code": "ESP", "region": "Europa"},
-    {"id": 207, "name": "Super League",     "country": "Schweiz",         "code": "SUI", "region": "Europa"},
-    {"id": 218, "name": "Bundesliga",       "country": "Österreich",      "code": "AUT", "region": "Europa"},
-    {"id": 135, "name": "Serie A",          "country": "Italien",         "code": "ITA", "region": "Europa"},
-    {"id": 664, "name": "Superliga",        "country": "Kosovo",          "code": "KOS", "region": "Europa"},
-    {"id": 179, "name": "Premiership",      "country": "Schottland",      "code": "SCO", "region": "Europa"},
-    {"id": 200, "name": "Botola Pro",       "country": "Marokko",         "code": "MAR", "region": "Afrika & Arabien"},
-    {"id": 233, "name": "Premier League",   "country": "Ägypten",         "code": "EGY", "region": "Afrika & Arabien"},
-    {"id": 307, "name": "Saudi Pro League", "country": "Saudi-Arabien",   "code": "KSA", "region": "Afrika & Arabien"},
+    {"id": 203, "name": "Süper Lig",        "country": "Türkei",          "code": "TUR", "tsdb": 4339, "region": "Europa"},
+    {"id": 39,  "name": "Premier League",   "country": "England",         "code": "ENG", "tsdb": 4328, "region": "Europa"},
+    {"id": 61,  "name": "Ligue 1",          "country": "Frankreich",      "code": "FRA", "tsdb": 4334, "region": "Europa"},
+    {"id": 140, "name": "La Liga",          "country": "Spanien",         "code": "ESP", "tsdb": 4335, "region": "Europa"},
+    {"id": 207, "name": "Super League",     "country": "Schweiz",         "code": "SUI", "tsdb": 4675, "region": "Europa"},
+    {"id": 218, "name": "Bundesliga",       "country": "Österreich",      "code": "AUT", "tsdb": 4621, "region": "Europa"},
+    {"id": 135, "name": "Serie A",          "country": "Italien",         "code": "ITA", "tsdb": 4332, "region": "Europa"},
+    {"id": 664, "name": "Superliga",        "country": "Kosovo",          "code": "KOS", "tsdb": 4968, "region": "Europa"},
+    {"id": 179, "name": "Premiership",      "country": "Schottland",      "code": "SCO", "tsdb": 4330, "region": "Europa"},
+    {"id": 200, "name": "Botola Pro",       "country": "Marokko",         "code": "MAR", "tsdb": 4520, "region": "Afrika & Arabien"},
+    {"id": 233, "name": "Premier League",   "country": "Ägypten",         "code": "EGY", "tsdb": 4829, "region": "Afrika & Arabien"},
+    {"id": 307, "name": "Saudi Pro League", "country": "Saudi-Arabien",   "code": "KSA", "tsdb": 4668, "region": "Afrika & Arabien"},
 ]
 REGIONS = ["Europa", "Afrika & Arabien"]
 
@@ -55,5 +63,6 @@ RANKS = [
 CACHE_SEASON = 24 * 3600   # aktuelle Saison einer Liga
 CACHE_FIXTURES = 3 * 3600  # anstehende Spiele einer Liga
 CACHE_ODDS = 6 * 3600      # Quoten einer Liga
-CACHE_LIVE = int(os.getenv("CACHE_LIVE", "120"))  # Live-Resultate (Pro-Plan: 15–30 s)
-NEXT_FIXTURES = 15         # wie viele kommende Spiele pro Liga
+CACHE_LIVE = int(os.getenv("CACHE_LIVE", "90"))   # Live-Resultate (API-Football Free: besser 120)
+CACHE_DONE_ROUND = 60 * 24 * 3600                 # TheSportsDB: abgeschlossene Spieltage ändern sich nicht
+NEXT_FIXTURES = 25         # wie viele kommende Spiele pro Liga
