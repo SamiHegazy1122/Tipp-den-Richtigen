@@ -1,0 +1,79 @@
+# Tipp den Richtigen ⚽
+
+Fussball-Tippspiel ohne Geld: Liga wählen, Resultate tippen, Punkte sammeln, in der Rangliste aufsteigen.
+Ligen aus Europa und Nordafrika, Live-Daten von [API-Football](https://www.api-football.com).
+
+## Starten
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Mac/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python app.py                      # -> http://localhost:5000
+```
+
+Ohne API-Key läuft die App im **Demo-Modus** (Testspiele + Button "Getippte Spiele jetzt beenden",
+damit du Punkte und Animation sofort testen kannst).
+
+## Live-Daten einschalten
+
+1. Gratis-Key holen: https://dashboard.api-football.com/register
+2. `.env.example` nach `.env` kopieren und `API_FOOTBALL_KEY=...` eintragen
+3. `tippspiel.db` löschen (Demo-Spiele weg) und neu starten
+
+Free Plan = 100 Requests/Tag. Darum wird alles gecacht (`config.py`):
+Saison 24 h, Spiele 3 h, Quoten 6 h, Live 120 s – und Live wird nur abgefragt, wenn wirklich ein Spiel läuft.
+Für echtes Live (15–30 s) brauchst du den Pro Plan.
+
+## Punktesystem
+
+| Fall | Punkte |
+|---|---|
+| Resultat exakt richtig (2:1 getippt, 2:1 Endstand) | 10 × Quote |
+| Nur Tendenz richtig (2:1 getippt, 3:0 Endstand) | 4 × Quote |
+| Falsch | 0 |
+
+- Quote = Quote des getippten Ausgangs (1 / X / 2) **beim Abgeben** des Tipps, begrenzt auf 1.0–10.0
+- Gewertet wird das Resultat nach 90 Minuten
+- Ränge: Amateur → Regionalliga (50) → Challenge League (150) → Super League (300) → Europa-Profi (600) → Champions League (1000) → Legende (2000)
+
+Alles anpassbar in `config.py`.
+
+## Aufbau
+
+```
+app.py                 Flask-Routen (REST-API + Seite)
+config.py              Ligen, Punkte, Ränge, Cache-Zeiten
+db.py                  SQLite-Schema (users, fixtures, tips, api_cache)
+scoring.py             Punkte + Ränge (ohne Flask, gut testbar)
+services.py            Spiele synchronisieren, Live-Update, Tipps auswerten
+providers/
+  api_football.py      echte Live-Daten
+  demo.py              Fake-Daten für Entwicklung
+templates/index.html   Single-Page-App
+static/css/style.css   blaues Design
+static/js/app.js       Frontend (Vanilla JS) + Konfetti-Animation
+tests/                 pytest
+```
+
+## API
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| POST | `/api/register`, `/api/login`, `/api/logout` | Konto |
+| GET | `/api/me` | Punkte, Rang, neue Treffer (für Animation) |
+| GET | `/api/leagues` | Ligen |
+| GET | `/api/leagues/<id>/fixtures` | Spiele + Quoten + eigene Tipps |
+| POST | `/api/tips` | Tipp speichern `{fixture_id, home, away}` |
+| GET | `/api/tips` | Meine Tipps |
+| GET | `/api/leaderboard` | Rangliste |
+
+## Ideen für danach
+
+- Tipp-Gruppen mit Freunden (eigene Rangliste pro Gruppe)
+- Spieltag-Sieger und Wochen-Highscore
+- Push-Benachrichtigung bei Tor in einem getippten Spiel
+- Hintergrund-Job (z.B. APScheduler) statt Auswertung beim Seitenaufruf
+- Deployment (Render, Railway oder Fly.io)
+
+Tests: `python -m pytest`

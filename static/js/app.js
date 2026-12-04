@@ -1,0 +1,353 @@
+// Tipp den Richtigen – Frontend (Vanilla JS, kein Build-Schritt nötig)
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const view = $("#view");
+const state = { me: null, config: null, leagues: [], pollTimer: null };
+
+const TZ = "Europe/Zurich";
+const fmtDay = new Intl.DateTimeFormat("de-CH", { weekday: "long", day: "numeric", month: "long", timeZone: TZ });
+const fmtTime = new Intl.DateTimeFormat("de-CH", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
+const fmtShort = new Intl.DateTimeFormat("de-CH", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: TZ });
+const FINISHED = ["FT", "AET", "PEN"];
+
+// ---------------------------------------------------------------- API
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.includes("login")) { showAuth(); throw new Error(data.error); }
+  if (!res.ok) throw new Error(data.error || "Etwas ist schiefgelaufen");
+  return data;
+}
+
+function toast(msg, isError = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.toggle("error", isError);
+  t.hidden = false;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => (t.hidden = true), 2600);
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// Ersatz-Wappen, falls kein Logo vorhanden ist (Demo-Modus / Bild lädt nicht)
+function crest(name) {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+  const initials = name.replace(/^(FC|AS|SC|CS|US|RC|JS|MC|CR|ES|AC|SSC|BSC)\s+/i, "").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return `<svg class="fallback" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 29 5v10c0 8-6 13-13 16C9 28 3 23 3 15V5z" fill="hsl(${h} 65% 42%)" stroke="#fff" stroke-width="1.5"/>
+    <text x="16" y="20" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="11" fill="#fff">${esc(initials)}</text></svg>`;
+}
+function logo(url, name) {
+  if (!url) return crest(name);
+  return `<img src="${esc(url)}" alt="" loading="lazy" onerror="this.outerHTML=window.crestFor(${esc(JSON.stringify(name))})">`;
+}
+window.crestFor = crest;
+
+// ---------------------------------------------------------------- Login
+function showAuth() {
+  $("#app").hidden = true;
+  $("#auth").hidden = false;
+}
+
+$("#auth-switch").addEventListener("click", () => {
+  const btn = $("#auth-form button[type=submit]");
+  const register = btn.dataset.mode === "login";
+  btn.dataset.mode = register ? "register" : "login";
+  btn.textContent = register ? "Konto erstellen" : "Einloggen";
+  $("#auth-switch").textContent = register ? "Schon ein Konto? Einloggen" : "Neu hier? Konto erstellen";
+  $("#auth-error").textContent = "";
+});
+
+$("#auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = new FormData(e.target);
+  const mode = $("#auth-form button[type=submit]").dataset.mode;
+  try {
+    await api(`/api/${mode}`, { method: "POST", body: { username: form.get("username"), password: form.get("password") } });
+    $("#auth-error").textContent = "";
+    start();
+  } catch (err) {
+    $("#auth-error").textContent = err.message;
+  }
+});
+
+$("#logout").addEventListener("click", async () => {
+  await api("/api/logout", { method: "POST" });
+  showAuth();
+});
+
+// ---------------------------------------------------------------- Kopfzeile
+async function loadMe() {
+  const me = await api("/api/me");
+  state.me = me;
+  $("#me-points").textContent = me.points;
+  $("#me-rank").textContent = `${me.rank.icon} ${me.rank.name}`;
+  $("#me-rank").title = me.rank.next ? `Noch ${me.rank.next.min - me.points} Punkte bis ${me.rank.next.name}` : "Höchster Rang erreicht";
+  $("#rank-bar").style.width = `${me.rank.progress * 100}%`;
+  if (me.new_hits.length) celebrate(me.new_hits);
+}
+
+// ---------------------------------------------------------------- Router
+const routes = { ligen: renderLeagues, liga: renderFixtures, tipps: renderTips, rangliste: renderLeaderboard };
+
+function route() {
+  clearInterval(state.pollTimer);
+  const [name, id] = (location.hash.slice(1) || "ligen").split("/");
+  document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === (name === "liga" ? "ligen" : name)));
+  (routes[name] || renderLeagues)(id);
+}
+window.addEventListener("hashchange", route);
+
+// ---------------------------------------------------------------- Ansicht: Ligen
+function renderLeagues() {
+  const group = (region) => state.leagues.filter((l) => l.region === region).map((l) => `
+    <a class="league" href="#liga/${l.id}">
+      ${logo(l.logo, l.name)}
+      <div><b>${esc(l.name)}</b><small>${esc(l.country)}</small></div>
+    </a>`).join("");
+  view.innerHTML = `
+    <h1>Welche Liga willst du tippen?</h1>
+    <p class="lead">Exaktes Resultat: ${state.config.points_exact} Punkte × Quote. Nur Sieger oder Unentschieden richtig: ${state.config.points_tendency} Punkte × Quote. Je mutiger der Tipp, desto mehr Punkte.</p>
+    <h2>Europa</h2><div class="league-list">${group("Europa")}</div>
+    <h2>Nordafrika</h2><div class="league-list">${group("Nordafrika")}</div>`;
+}
+
+// ---------------------------------------------------------------- Ansicht: Spiele einer Liga
+async function renderFixtures(leagueId) {
+  view.innerHTML = `<p class="empty">Spiele werden geladen …</p>`;
+  let data;
+  try {
+    data = await api(`/api/leagues/${leagueId}/fixtures`);
+  } catch (err) {
+    view.innerHTML = `<p class="empty">${esc(err.message)}</p>`;
+    return;
+  }
+  const league = state.leagues.find((l) => l.id === Number(leagueId));
+  let lastDay = "";
+  const rows = data.fixtures.map((f) => {
+    const day = fmtDay.format(new Date(f.kickoff));
+    const header = day !== lastDay ? `<div class="day">${esc(day)}</div>` : "";
+    lastDay = day;
+    return header + matchRow(f);
+  }).join("");
+
+  view.innerHTML = `
+    <a class="back" href="#ligen">Alle Ligen</a>
+    <div class="league-head">${logo(league.logo, league.name)}<div><h1>${esc(league.name)}</h1><span class="rules">${esc(league.country)}</span></div></div>
+    <p class="lead">Tippe das Resultat. Getippt werden kann bis zum Anpfiff.</p>
+    <div class="matches">${rows || `<p class="empty">Gerade keine anstehenden Spiele in dieser Liga.</p>`}</div>`;
+
+  view.querySelectorAll(".match[data-open='1']").forEach(bindTipRow);
+
+  // Live: alle 60 s neu laden, solange ein Spiel läuft
+  if (data.fixtures.some((f) => f.live)) {
+    state.pollTimer = setInterval(() => {
+      if (!document.activeElement?.closest(".board")) renderFixtures(leagueId);
+    }, 60000);
+  }
+}
+
+function matchRow(f) {
+  const tip = f.tip;
+  const time = f.live
+    ? `<span class="live-badge">${f.status === "HT" ? "Pause" : `${f.elapsed ?? ""}'`}</span>`
+    : FINISHED.includes(f.status) ? `<span class="time">Ende</span>` : `<span class="time">${fmtTime.format(new Date(f.kickoff))}</span>`;
+
+  let middle, side;
+  if (f.open) {
+    middle = `<div class="board">
+        <input type="number" min="0" max="20" inputmode="numeric" aria-label="Tore ${esc(f.home_name)}" value="${tip ? tip.tip_home : ""}">
+        <span class="colon">:</span>
+        <input type="number" min="0" max="20" inputmode="numeric" aria-label="Tore ${esc(f.away_name)}" value="${tip ? tip.tip_away : ""}">
+      </div>`;
+    side = `${oddsHtml(f)}<div class="potential"></div>
+      <button class="btn btn-primary save ${tip ? "saved" : ""}">${tip ? "Gespeichert" : "Tipp speichern"}</button>`;
+  } else {
+    middle = `<div class="board result ${f.live ? "live" : ""}"><b>${f.goals_home ?? "–"}</b><span class="colon">:</span><b>${f.goals_away ?? "–"}</b></div>`;
+    side = tip
+      ? `<span class="mytip">Dein Tipp ${tip.tip_home}:${tip.tip_away}</span>${tip.points != null ? `<span class="points-pill ${tip.result_type}">+${tip.points}</span>` : ""}`
+      : `<span class="mytip">Nicht getippt</span>`;
+  }
+  return `<div class="match ${f.live ? "is-live" : ""}" data-id="${f.id}" data-open="${f.open ? 1 : 0}"
+      data-odds='${JSON.stringify([f.odd_home, f.odd_draw, f.odd_away])}'>
+    ${time}
+    <div class="team home"><span>${esc(f.home_name)}</span>${logo(f.home_logo, f.home_name)}</div>
+    ${middle}
+    <div class="team away">${logo(f.away_logo, f.away_name)}<span>${esc(f.away_name)}</span></div>
+    <div class="side">${side}</div>
+  </div>`;
+}
+
+function oddsHtml(f) {
+  const o = (v) => (v ? v.toFixed(2) : "–");
+  return `<div class="odds" title="Quoten: 1 = Heimsieg, X = Unentschieden, 2 = Auswärtssieg">
+    <span data-t="1">1 <b>${o(f.odd_home)}</b></span><span data-t="X">X <b>${o(f.odd_draw)}</b></span><span data-t="2">2 <b>${o(f.odd_away)}</b></span></div>`;
+}
+
+function bindTipRow(row) {
+  const [inHome, inAway] = row.querySelectorAll("input");
+  const btn = row.querySelector(".save");
+  const odds = JSON.parse(row.dataset.odds);
+
+  const update = () => {
+    const h = inHome.value, a = inAway.value;
+    row.querySelectorAll(".odds span").forEach((s) => s.classList.remove("picked"));
+    if (h === "" || a === "") { row.querySelector(".potential").textContent = ""; return; }
+    const t = +h > +a ? "1" : +h < +a ? "2" : "X";
+    row.querySelector(`.odds span[data-t="${t}"]`).classList.add("picked");
+    const q = Math.min(10, Math.max(1, odds[{ 1: 0, X: 1, 2: 2 }[t]] || 2));
+    row.querySelector(".potential").innerHTML =
+      `Exakt <b>${Math.round(state.config.points_exact * q)}</b>, Tendenz <b>${Math.round(state.config.points_tendency * q)}</b> Punkte`;
+  };
+  const dirty = () => { btn.classList.remove("saved"); btn.textContent = "Tipp speichern"; update(); };
+  inHome.addEventListener("input", dirty);
+  inAway.addEventListener("input", dirty);
+  update();
+
+  btn.addEventListener("click", async () => {
+    if (inHome.value === "" || inAway.value === "") return toast("Bitte beide Torzahlen eintragen", true);
+    btn.disabled = true;
+    try {
+      await api("/api/tips", { method: "POST", body: { fixture_id: row.dataset.id, home: inHome.value, away: inAway.value } });
+      btn.classList.add("saved");
+      btn.textContent = "Gespeichert";
+      toast("Tipp gespeichert");
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+// ---------------------------------------------------------------- Ansicht: Meine Tipps
+async function renderTips() {
+  const tips = await api("/api/tips");
+  const label = { exact: "Volltreffer", tendency: "Tendenz", wrong: "Daneben", void: "Abgesagt" };
+  view.innerHTML = `
+    <h1>Meine Tipps</h1>
+    <p class="lead">${state.me.stats.exact || 0} Volltreffer und ${state.me.stats.tendency || 0} richtige Tendenzen aus ${state.me.stats.total || 0} ausgewerteten Tipps.</p>
+    ${tips.length ? `<table class="table">
+      <thead><tr><th>Anpfiff</th><th>Spiel</th><th class="num">Tipp</th><th class="num">Resultat</th><th class="num">Quote</th><th class="num">Punkte</th></tr></thead>
+      <tbody>${tips.map((t) => `<tr>
+        <td>${fmtShort.format(new Date(t.kickoff))}<br><small>${esc(t.league)}</small></td>
+        <td>${esc(t.home_name)} – ${esc(t.away_name)}</td>
+        <td class="num"><b>${t.tip_home}:${t.tip_away}</b></td>
+        <td class="num">${t.goals_home != null ? `${t.goals_home}:${t.goals_away}` : "–"}</td>
+        <td class="num">${t.quote.toFixed(2)}</td>
+        <td class="num">${t.points != null ? `<span class="points-pill ${t.result_type}" title="${label[t.result_type]}">+${t.points}</span>` : "offen"}</td>
+      </tr>`).join("")}</tbody></table>`
+      : `<div class="empty">Noch keine Tipps. <a href="#ligen">Wähle eine Liga</a> und tippe dein erstes Spiel.</div>`}`;
+}
+
+// ---------------------------------------------------------------- Ansicht: Rangliste
+async function renderLeaderboard() {
+  const rows = await api("/api/leaderboard");
+  view.innerHTML = `
+    <h1>Rangliste</h1>
+    <p class="lead">Bei Punktegleichstand entscheiden die Volltreffer.</p>
+    <table class="table">
+      <thead><tr><th>Platz</th><th>Spieler</th><th>Rang</th><th class="num">Volltreffer</th><th class="num">Tendenz</th><th class="num">Punkte</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr class="${r.me ? "is-me" : ""}">
+        <td class="place">${r.place}</td>
+        <td><b>${esc(r.username)}</b>${r.me ? " (du)" : ""}</td>
+        <td>${r.rank.icon} ${esc(r.rank.name)}</td>
+        <td class="num">${r.exact}</td><td class="num">${r.tendency}</td>
+        <td class="pts">${r.points}</td></tr>`).join("")}</tbody>
+    </table>
+    <h2>Alle Ränge</h2>
+    <div class="ranks">${state.config.ranks.map((k) =>
+      `<span class="${k.name === state.me.rank.name ? "current" : ""}">${k.icon} ${esc(k.name)} ab ${k.min}</span>`).join("")}</div>`;
+}
+
+// ---------------------------------------------------------------- Animation bei richtigem Tipp
+function celebrate(hits) {
+  if (!$("#celebrate").hidden) return; // läuft schon
+  const total = hits.reduce((s, h) => s + h.points, 0);
+  const best = hits.find((h) => h.result_type === "exact") || hits[0];
+  $("#celebrate-title").textContent = best.result_type === "exact" ? "Volltreffer!" : "Richtig getippt!";
+  $("#celebrate-match").textContent = hits.length === 1
+    ? `${best.home_name} ${best.goals_home}:${best.goals_away} ${best.away_name} – dein Tipp ${best.tip_home}:${best.tip_away}`
+    : `${hits.length} Tipps richtig`;
+  const box = $("#celebrate");
+  box.hidden = false;
+  // SVG-Animation neu starten
+  const goal = $(".goal");
+  goal.replaceWith(goal.cloneNode(true));
+
+  countUp($("#celebrate-points"), total);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) confetti($("#confetti"));
+  $("#celebrate-close").focus();
+}
+
+function countUp(el, target) {
+  const start = performance.now();
+  const step = (t) => {
+    const p = Math.min(1, (t - start - 700) / 900);
+    el.textContent = Math.round(Math.max(0, p) * target);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function confetti(canvas) {
+  const ctx = canvas.getContext("2d");
+  const W = (canvas.width = innerWidth), H = (canvas.height = innerHeight);
+  const colors = ["#3fd0ff", "#1747d1", "#ffc83d", "#ffffff", "#7ea6ff"];
+  const parts = Array.from({ length: 180 }, () => ({
+    x: W / 2, y: H / 2.2, r: 4 + Math.random() * 5,
+    vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 16 - 4,
+    rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3,
+    c: colors[(Math.random() * colors.length) | 0],
+  }));
+  let frame = 0;
+  (function draw() {
+    ctx.clearRect(0, 0, W, H);
+    for (const p of parts) {
+      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.fillStyle = p.c; ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+      ctx.restore();
+    }
+    if (frame++ < 200 && !$("#celebrate").hidden) requestAnimationFrame(draw);
+    else ctx.clearRect(0, 0, W, H);
+  })();
+}
+
+$("#celebrate-close").addEventListener("click", async () => {
+  $("#celebrate").hidden = true;
+  await api("/api/me/seen", { method: "POST" });
+});
+
+// ---------------------------------------------------------------- Demo
+$("#demo-finish").addEventListener("click", async () => {
+  const { finished } = await api("/api/demo/finish", { method: "POST" });
+  if (!finished) return toast("Du hast noch keine offenen Tipps", true);
+  await loadMe();
+  route();
+});
+
+// ---------------------------------------------------------------- Start
+async function start() {
+  try {
+    await loadMe();
+  } catch {
+    return showAuth();
+  }
+  const [status, config, leagues] = await Promise.all([api("/api/status"), api("/api/config"), api("/api/leagues")]);
+  state.config = config;
+  state.leagues = leagues;
+  $("#demo-bar").hidden = !status.demo;
+  $("#auth").hidden = true;
+  $("#app").hidden = false;
+  route();
+  // Punkte/Treffer regelmässig prüfen (neue Endresultate -> Animation)
+  setInterval(loadMe, 120000);
+}
+
+start();

@@ -1,0 +1,226 @@
+"""Tipp den Richtigen – Fussball-Tippspiel (ohne Geld, nur Punkte).
+
+Start:  python app.py   ->  http://localhost:5000
+"""
+from datetime import timedelta
+from functools import wraps
+
+from flask import Flask, jsonify, render_template, request, session
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import config
+import scoring
+import services
+from db import close_db, get_db, init_db
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = config.SECRET_KEY
+app.permanent_session_lifetime = timedelta(days=30)
+app.teardown_appcontext(close_db)
+init_db()
+
+LEAGUES_BY_ID = {l["id"]: l for l in config.LEAGUES}
+
+
+# ---------------------------------------------------------------- Helpers
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if "user_id" not in session:
+            return jsonify(error="Bitte zuerst einloggen"), 401
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def error(msg, code=400):
+    return jsonify(error=msg), code
+
+
+# ---------------------------------------------------------------- Seiten
+@app.get("/")
+def index():
+    return render_template("index.html")
+
+
+@app.get("/api/status")
+def status():
+    return jsonify(demo=config.DEMO_MODE, requests_remaining=services.provider.remaining)
+
+
+# ---------------------------------------------------------------- Login
+@app.post("/api/register")
+def register():
+    data = request.get_json(force=True)
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or ""
+    if not (3 <= len(username) <= 20):
+        return error("Benutzername: 3–20 Zeichen")
+    if len(password) < 6:
+        return error("Passwort: mindestens 6 Zeichen")
+    db = get_db()
+    if db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+        return error("Benutzername ist schon vergeben")
+    cur = db.execute("INSERT INTO users(username, password_hash) VALUES (?,?)",
+                     (username, generate_password_hash(password)))
+    db.commit()
+    session.permanent = True
+    session["user_id"] = cur.lastrowid
+    return jsonify(ok=True)
+
+
+@app.post("/api/login")
+def login():
+    data = request.get_json(force=True)
+    user = get_db().execute("SELECT * FROM users WHERE username=?", (data.get("username", "").strip(),)).fetchone()
+    if not user or not check_password_hash(user["password_hash"], data.get("password", "")):
+        return error("Benutzername oder Passwort falsch", 401)
+    session.permanent = True
+    session["user_id"] = user["id"]
+    return jsonify(ok=True)
+
+
+@app.post("/api/logout")
+def logout():
+    session.clear()
+    return jsonify(ok=True)
+
+
+@app.get("/api/me")
+@login_required
+def me():
+    db = get_db()
+    services.refresh_results(db)  # neue Endresultate holen + Tipps auswerten
+    uid = session["user_id"]
+    user = db.execute("SELECT id, username FROM users WHERE id=?", (uid,)).fetchone()
+    points = services.user_points(db, uid)
+    stats = db.execute(
+        """SELECT COUNT(*) total,
+                  SUM(result_type='exact') exact,
+                  SUM(result_type='tendency') tendency
+           FROM tips WHERE user_id=? AND points IS NOT NULL""", (uid,)).fetchone()
+    # Neu ausgewertete Treffer -> Frontend zeigt die Animation
+    new_hits = [dict(r) for r in db.execute(
+        """SELECT t.id, t.points, t.result_type, t.tip_home, t.tip_away,
+                  f.home_name, f.away_name, f.goals_home, f.goals_away
+           FROM tips t JOIN fixtures f ON f.id=t.fixture_id
+           WHERE t.user_id=? AND t.points > 0 AND t.seen=0""", (uid,))]
+    return jsonify(user=dict(user), points=points, rank=scoring.rank_for(points),
+                   stats=dict(stats), new_hits=new_hits)
+
+
+@app.post("/api/me/seen")
+@login_required
+def mark_seen():
+    db = get_db()
+    db.execute("UPDATE tips SET seen=1 WHERE user_id=? AND points IS NOT NULL", (session["user_id"],))
+    db.commit()
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------- Ligen & Spiele
+@app.get("/api/leagues")
+def leagues():
+    return jsonify([{**l, "logo": f"https://media.api-sports.io/football/leagues/{l['id']}.png"}
+                    for l in config.LEAGUES])
+
+
+@app.get("/api/leagues/<int:league_id>/fixtures")
+@login_required
+def league_fixtures(league_id):
+    if league_id not in LEAGUES_BY_ID:
+        return error("Unbekannte Liga", 404)
+    db = get_db()
+    try:
+        fixtures = services.sync_league(db, league_id)
+    except Exception as exc:  # API down / Limit erreicht -> mit gespeicherten Daten weiter
+        app.logger.warning("Sync fehlgeschlagen: %s", exc)
+        fixtures = [dict(r) for r in db.execute(
+            "SELECT * FROM fixtures WHERE league_id=? ORDER BY kickoff DESC LIMIT 20", (league_id,))]
+    services.evaluate_tips(db)
+    tips = {r["fixture_id"]: dict(r) for r in db.execute(
+        "SELECT * FROM tips WHERE user_id=?", (session["user_id"],))}
+    for f in fixtures:
+        f["tip"] = tips.get(f["id"])
+        f["open"] = f["status"] == "NS" and services.parse(f["kickoff"]) > services.now_utc()
+        f["live"] = f["status"] in services.LIVE
+    return jsonify(league=LEAGUES_BY_ID[league_id], fixtures=fixtures)
+
+
+# ---------------------------------------------------------------- Tipps
+@app.post("/api/tips")
+@login_required
+def save_tip():
+    data = request.get_json(force=True)
+    try:
+        fixture_id, home, away = int(data["fixture_id"]), int(data["home"]), int(data["away"])
+    except (KeyError, TypeError, ValueError):
+        return error("Ungültiger Tipp")
+    if not (0 <= home <= 20 and 0 <= away <= 20):
+        return error("Tore zwischen 0 und 20")
+    db = get_db()
+    f = db.execute("SELECT * FROM fixtures WHERE id=?", (fixture_id,)).fetchone()
+    if not f:
+        return error("Spiel nicht gefunden", 404)
+    if f["status"] != "NS" or services.parse(f["kickoff"]) <= services.now_utc():
+        return error("Tippen nicht mehr möglich – das Spiel hat schon begonnen")
+    quote = scoring.quote_for_tip(home, away, f["odd_home"], f["odd_draw"], f["odd_away"])
+    db.execute(
+        """INSERT INTO tips(user_id, fixture_id, tip_home, tip_away, quote) VALUES (?,?,?,?,?)
+           ON CONFLICT(user_id, fixture_id) DO UPDATE SET tip_home=excluded.tip_home,
+           tip_away=excluded.tip_away, quote=excluded.quote""",
+        (session["user_id"], fixture_id, home, away, quote),
+    )
+    db.commit()
+    return jsonify(ok=True, quote=quote,
+                   max_points=round(config.POINTS_EXACT * quote),
+                   tendency_points=round(config.POINTS_TENDENCY * quote))
+
+
+@app.get("/api/tips")
+@login_required
+def my_tips():
+    db = get_db()
+    rows = db.execute(
+        """SELECT t.*, f.kickoff, f.status, f.elapsed, f.league_id, f.home_name, f.home_logo,
+                  f.away_name, f.away_logo, f.goals_home, f.goals_away
+           FROM tips t JOIN fixtures f ON f.id=t.fixture_id
+           WHERE t.user_id=? ORDER BY f.kickoff DESC LIMIT 100""", (session["user_id"],))
+    return jsonify([{**dict(r), "league": LEAGUES_BY_ID.get(r["league_id"], {}).get("name")} for r in rows])
+
+
+# ---------------------------------------------------------------- Rangliste
+@app.get("/api/leaderboard")
+@login_required
+def leaderboard():
+    rows = get_db().execute(
+        """SELECT u.id, u.username,
+                  COALESCE(SUM(t.points),0) AS points,
+                  COALESCE(SUM(t.result_type='exact'),0) AS exact,
+                  COALESCE(SUM(t.result_type='tendency'),0) AS tendency,
+                  COUNT(t.id) AS tips
+           FROM users u LEFT JOIN tips t ON t.user_id=u.id
+           GROUP BY u.id ORDER BY points DESC, exact DESC, u.username LIMIT 100""").fetchall()
+    return jsonify([{**dict(r), "place": i + 1, "rank": scoring.rank_for(r["points"]),
+                     "me": r["id"] == session["user_id"]} for i, r in enumerate(rows)])
+
+
+# ---------------------------------------------------------------- Nur Demo
+@app.post("/api/demo/finish")
+@login_required
+def demo_finish():
+    if not config.DEMO_MODE:
+        return error("Nur im Demo-Modus", 403)
+    db = get_db()
+    n = services.provider.finish_tipped(db, session["user_id"])
+    services.evaluate_tips(db)
+    return jsonify(finished=n)
+
+
+@app.get("/api/config")
+def public_config():
+    return jsonify(points_exact=config.POINTS_EXACT, points_tendency=config.POINTS_TENDENCY,
+                   ranks=[{"min": m, "name": n, "icon": i} for m, n, i in config.RANKS])
+
+
+if __name__ == "__main__":
+    app.run(debug=True, port=5000)

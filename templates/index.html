@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tipp den Richtigen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <!-- Login / Registrieren -->
+  <section id="auth" class="auth" hidden>
+    <div class="auth-box">
+      <h1 class="logo">Tipp den Richtigen</h1>
+      <p class="auth-sub">Tippe Spiele aus Europa und Nordafrika. Keine Einsätze, nur Punkte und Ehre.</p>
+      <form id="auth-form">
+        <label>Benutzername <input name="username" autocomplete="username" required minlength="3" maxlength="20"></label>
+        <label>Passwort <input name="password" type="password" autocomplete="current-password" required minlength="6"></label>
+        <p class="form-error" id="auth-error" role="alert"></p>
+        <button class="btn btn-primary" type="submit" data-mode="login">Einloggen</button>
+        <button class="btn btn-ghost" type="button" id="auth-switch">Neu hier? Konto erstellen</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <a class="logo" href="#ligen">Tipp den Richtigen</a>
+      <nav class="tabs" aria-label="Hauptnavigation">
+        <a href="#ligen" data-tab="ligen">Spiele tippen</a>
+        <a href="#tipps" data-tab="tipps">Meine Tipps</a>
+        <a href="#rangliste" data-tab="rangliste">Rangliste</a>
+      </nav>
+      <div class="me">
+        <div class="me-rank" id="me-rank"></div>
+        <div class="me-points"><strong id="me-points">0</strong> Punkte</div>
+        <button class="btn-link" id="logout">Abmelden</button>
+      </div>
+    </header>
+    <div class="rank-progress" aria-hidden="true"><div id="rank-bar"></div></div>
+
+    <div class="demo-bar" id="demo-bar" hidden>
+      Demo-Modus: Es laufen Testspiele, weil kein API-Key gesetzt ist.
+      <button class="btn btn-small" id="demo-finish">Getippte Spiele jetzt beenden</button>
+    </div>
+
+    <main id="view" class="view"></main>
+  </div>
+
+  <!-- Animation bei richtigem Tipp -->
+  <div id="celebrate" class="celebrate" hidden>
+    <canvas id="confetti"></canvas>
+    <div class="celebrate-card" role="dialog" aria-live="assertive">
+      <svg class="goal" viewBox="0 0 200 110" aria-hidden="true">
+        <g class="net">
+          <path d="M20 100V20h160v80" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M40 20v80M60 20v80M80 20v80M100 20v80M120 20v80M140 20v80M160 20v80M20 40h160M20 60h160M20 80h160" stroke="#9fc2ff" stroke-width="1.2" opacity=".6"/>
+        </g>
+        <g class="ball"><circle cx="0" cy="0" r="11" fill="#fff"/><path d="M0-5l5 3.5-2 6h-6l-2-6z" fill="#0a1a3f"/></g>
+      </svg>
+      <h2 id="celebrate-title">Volltreffer!</h2>
+      <p id="celebrate-match"></p>
+      <div class="celebrate-points">+<span id="celebrate-points">0</span></div>
+      <button class="btn btn-primary" id="celebrate-close">Weiter</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
