@@ -9,6 +9,7 @@ import time
 import requests
 
 import config
+import crests
 from db import connect
 
 FINISHED_AET = {"AET", "PEN"}
@@ -68,9 +69,9 @@ class ApiFootballProvider:
             "status": status,
             "elapsed": fx["status"].get("elapsed"),
             "home_name": teams["home"]["name"],
-            "home_logo": teams["home"]["logo"],
+            "home_logo": crests.team_logo(teams["home"].get("id"), teams["home"]["logo"]),
             "away_name": teams["away"]["name"],
-            "away_logo": teams["away"]["logo"],
+            "away_logo": crests.team_logo(teams["away"].get("id"), teams["away"]["logo"]),
             "goals_home": gh,
             "goals_away": ga,
         }

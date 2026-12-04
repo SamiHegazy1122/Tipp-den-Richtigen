@@ -16,24 +16,22 @@ DEMO_MODE = not API_FOOTBALL_KEY
 API_FOOTBALL_URL = "https://v3.football.api-sports.io"
 
 # --- Ligen (IDs von API-Football) -------------------------------------------
-# IDs prüfen: GET /leagues?country=Morocco  bzw. /leagues?id=200
+# IDs prüfen: GET /leagues?id=203   Wappen liegen lokal in static/crests/leagues/<id>.png
 LEAGUES = [
-    # Europa
-    {"id": 2,   "name": "Champions League", "country": "Europa",      "region": "Europa"},
-    {"id": 207, "name": "Super League",     "country": "Schweiz",     "region": "Europa"},
-    {"id": 78,  "name": "Bundesliga",       "country": "Deutschland", "region": "Europa"},
-    {"id": 39,  "name": "Premier League",   "country": "England",     "region": "Europa"},
-    {"id": 140, "name": "La Liga",          "country": "Spanien",     "region": "Europa"},
-    {"id": 135, "name": "Serie A",          "country": "Italien",     "region": "Europa"},
-    {"id": 61,  "name": "Ligue 1",          "country": "Frankreich",  "region": "Europa"},
-    {"id": 88,  "name": "Eredivisie",       "country": "Niederlande", "region": "Europa"},
-    {"id": 94,  "name": "Primeira Liga",    "country": "Portugal",    "region": "Europa"},
-    # Nordafrika
-    {"id": 200, "name": "Botola Pro",       "country": "Marokko",     "region": "Nordafrika"},
-    {"id": 233, "name": "Premier League",   "country": "Ägypten",     "region": "Nordafrika"},
-    {"id": 202, "name": "Ligue 1",          "country": "Tunesien",    "region": "Nordafrika"},
-    {"id": 186, "name": "Ligue 1",          "country": "Algerien",    "region": "Nordafrika"},
+    {"id": 203, "name": "Süper Lig",        "country": "Türkei",          "code": "TUR", "region": "Europa"},
+    {"id": 39,  "name": "Premier League",   "country": "England",         "code": "ENG", "region": "Europa"},
+    {"id": 61,  "name": "Ligue 1",          "country": "Frankreich",      "code": "FRA", "region": "Europa"},
+    {"id": 140, "name": "La Liga",          "country": "Spanien",         "code": "ESP", "region": "Europa"},
+    {"id": 207, "name": "Super League",     "country": "Schweiz",         "code": "SUI", "region": "Europa"},
+    {"id": 218, "name": "Bundesliga",       "country": "Österreich",      "code": "AUT", "region": "Europa"},
+    {"id": 135, "name": "Serie A",          "country": "Italien",         "code": "ITA", "region": "Europa"},
+    {"id": 664, "name": "Superliga",        "country": "Kosovo",          "code": "KOS", "region": "Europa"},
+    {"id": 179, "name": "Premiership",      "country": "Schottland",      "code": "SCO", "region": "Europa"},
+    {"id": 200, "name": "Botola Pro",       "country": "Marokko",         "code": "MAR", "region": "Afrika & Arabien"},
+    {"id": 233, "name": "Premier League",   "country": "Ägypten",         "code": "EGY", "region": "Afrika & Arabien"},
+    {"id": 307, "name": "Saudi Pro League", "country": "Saudi-Arabien",   "code": "KSA", "region": "Afrika & Arabien"},
 ]
+REGIONS = ["Europa", "Afrika & Arabien"]
 
 # --- Punktesystem -----------------------------------------------------------
 # Punkte = round(Basis * Quote des getippten Ausgangs)
