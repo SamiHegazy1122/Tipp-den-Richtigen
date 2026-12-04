@@ -9,7 +9,8 @@ from collections import defaultdict
 from math import exp, factorial
 
 MARGIN = 1.06       # 6 % Marge, wie bei Buchmachern üblich
-PRIOR_GAMES = 4     # wenige Spiele -> Stärke wird Richtung Liga-Schnitt gezogen
+PRIOR_GAMES = 8     # wenige Spiele -> Stärke wird Richtung Liga-Schnitt gezogen
+DAMPING = 0.7       # dämpft Extreme: eine Saisonhälfte sagt nicht alles (näher an echten Quoten)
 DRAW_BOOST = 1.12   # Poisson unterschätzt Unentschieden leicht (bekannter Effekt)
 MAX_GOALS = 10
 MIN_GAMES = 5       # erst ab so vielen Spielen pro Team im Schnitt gibt es Quoten
@@ -31,8 +32,8 @@ def team_strengths(results):
         scored[home] += gh; conceded[home] += ga; games[home] += 1
         scored[away] += ga; conceded[away] += gh; games[away] += 1
     k = PRIOR_GAMES
-    teams = {t: {"att": (scored[t] + k * avg) / ((games[t] + k) * avg),
-                 "def": (conceded[t] + k * avg) / ((games[t] + k) * avg)} for t in games}
+    teams = {t: {"att": ((scored[t] + k * avg) / ((games[t] + k) * avg)) ** DAMPING,
+                 "def": ((conceded[t] + k * avg) / ((games[t] + k) * avg)) ** DAMPING} for t in games}
     return {"teams": teams, "home": max(avg_home, 0.3), "away": max(avg_away, 0.3)}
 
 
