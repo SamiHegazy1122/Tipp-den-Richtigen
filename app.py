@@ -2,6 +2,7 @@
 
 Start:  python app.py   ->  http://localhost:5000
 """
+import os
 from datetime import timedelta
 from functools import wraps
 
@@ -19,6 +20,14 @@ app.config["SECRET_KEY"] = config.SECRET_KEY
 app.permanent_session_lifetime = timedelta(days=30)
 app.teardown_appcontext(close_db)
 init_db()
+with app.app_context():
+    services.remove_demo_fixtures(get_db())
+
+# Echtzeit-Abgleich im Hintergrund (nur mit TheSportsDB – API-Football Free hat nur 100 Requests/Tag).
+# Beim Debug-Reloader nur im eigentlichen Server-Prozess starten, nicht doppelt.
+_reloader_parent = __name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
+if config.DATA_SOURCE == "thesportsdb" and os.getenv("BACKGROUND_SYNC", "1") != "0" and not _reloader_parent:
+    services.start_background_sync()
 
 LEAGUES_BY_ID = {l["id"]: l for l in config.LEAGUES}
 
@@ -45,7 +54,8 @@ def index():
 
 @app.get("/api/status")
 def status():
-    return jsonify(demo=config.DEMO_MODE, requests_remaining=services.provider.remaining)
+    return jsonify(demo=config.DEMO_MODE, source=config.DATA_SOURCE, requests_remaining=services.provider.remaining,
+                   last_sync=services.BACKGROUND["last_full_sync"])
 
 
 # ---------------------------------------------------------------- Login
@@ -90,7 +100,7 @@ def logout():
 @login_required
 def me():
     db = get_db()
-    services.refresh_results(db)  # neue Endresultate holen + Tipps auswerten
+    services.refresh_results(db, from_request=True)  # neue Endresultate holen + Tipps auswerten
     uid = session["user_id"]
     user = db.execute("SELECT id, username FROM users WHERE id=?", (uid,)).fetchone()
     points = services.user_points(db, uid)
@@ -143,7 +153,8 @@ def league_fixtures(league_id):
         f["tip"] = tips.get(f["id"])
         f["open"] = f["status"] == "NS" and services.parse(f["kickoff"]) > services.now_utc()
         f["live"] = f["status"] in services.LIVE
-    return jsonify(league=LEAGUES_BY_ID[league_id], fixtures=fixtures)
+    return jsonify(league=LEAGUES_BY_ID[league_id], fixtures=fixtures,
+                   loading=not fixtures and services.BACKGROUND["running"] and not services.BACKGROUND["last_full_sync"])
 
 
 # ---------------------------------------------------------------- Tipps

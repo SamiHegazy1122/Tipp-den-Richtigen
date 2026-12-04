@@ -71,3 +71,33 @@ def test_alle_demo_vereine_und_ligen_haben_original_wappen():
     assert set(TEAMS) == {l["id"] for l in config.LEAGUES}
     assert all(url.startswith("/static/crests/teams/") for url in CREST.values())
     assert all(crests.league_logo(l["id"]).startswith("/static/crests/leagues/") for l in config.LEAGUES)
+
+
+def test_quoten_aus_resultaten_favorit_hat_tiefere_quote():
+    import odds
+    results = [("Stark", "Schwach", 3, 0), ("Schwach", "Stark", 0, 2), ("Stark", "Mittel", 2, 1),
+               ("Mittel", "Schwach", 1, 1), ("Schwach", "Mittel", 0, 1), ("Mittel", "Stark", 0, 2)] * 2
+    assert odds.team_strengths(results[:6]) is None  # nur 4 Spiele pro Team -> noch keine Quoten
+    model = odds.team_strengths(results)
+    o = odds.match_odds(model, "Stark", "Schwach")
+    assert o["odd_home"] < 1.8 < o["odd_away"]
+    p = odds.probabilities(model, "Stark", "Schwach")
+    assert abs(sum(p) - 1) < 1e-9
+    assert odds.match_odds(None, "A", "B") == {}
+
+
+def test_thesportsdb_normalize():
+    from providers.thesportsdb import TheSportsDBProvider
+    e = {"idEvent": "2573420", "idLeague": "4339", "strSeason": "2026-2027", "intRound": "14",
+         "strTimestamp": "2026-12-04T17:00:00", "strStatus": "2H", "strProgress": "67",
+         "idHomeTeam": "0", "strHomeTeam": "Galatasaray", "strHomeTeamBadge": "https://b/h.png",
+         "idAwayTeam": "0", "strAwayTeam": "Rizespor", "strAwayTeamBadge": "https://b/a.png",
+         "intHomeScore": "2", "intAwayScore": "1"}
+    f = TheSportsDBProvider._normalize(TheSportsDBProvider.__new__(TheSportsDBProvider), e)
+    assert f["league_id"] == 203 and f["id"] == 2573420 and f["season"] == 2026
+    assert f["kickoff"] == "2026-12-04T17:00:00+00:00"
+    assert (f["status"], f["elapsed"], f["goals_home"], f["goals_away"]) == ("2H", 67, 2, 1)
+    assert f["home_logo"] == "https://b/h.png"
+    ns = TheSportsDBProvider._normalize(TheSportsDBProvider.__new__(TheSportsDBProvider),
+                                        {**e, "strStatus": "Not Started", "intHomeScore": "0"})
+    assert ns["status"] == "NS" and ns["goals_home"] is None

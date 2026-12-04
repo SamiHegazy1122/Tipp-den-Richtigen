@@ -9,6 +9,7 @@ const fmtDay = new Intl.DateTimeFormat("de-CH", { weekday: "long", day: "numeric
 const fmtTime = new Intl.DateTimeFormat("de-CH", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
 const fmtShort = new Intl.DateTimeFormat("de-CH", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: TZ });
 const FINISHED = ["FT", "AET", "PEN"];
+const NOT_PLAYED = { PST: "Verschoben", CANC: "Abgesagt", ABD: "Abgebrochen", SUSP: "Unterbrochen" };
 
 // ---------------------------------------------------------------- API
 async function api(path, options = {}) {
@@ -190,12 +191,14 @@ async function renderFixtures(leagueId) {
     <a class="back" href="#ligen">Hauptmenü</a>
     <div class="league-head"><span class="league-logo">${logo(league.logo, league.name)}</span><div><h1>${esc(league.name)}</h1><span class="rules"><span class="code">${esc(league.code)}</span> ${esc(league.country)}</span></div></div>
     <p class="lead">Anstehende Spiele: Tippe das Resultat. Getippt werden kann bis zum Anpfiff.</p>
-    <div class="matches">${rows || `<p class="empty">Gerade keine anstehenden Spiele in dieser Liga.</p>`}</div>`;
+    <div class="matches">${rows || `<p class="empty">${data.loading
+      ? "Die echten Spielpläne werden gerade geladen. Das dauert beim allerersten Start ein paar Minuten …"
+      : "Gerade keine anstehenden Spiele in dieser Liga (Winterpause?)."}</p>`}</div>`;
 
   view.querySelectorAll(".match[data-open='1']").forEach(bindTipRow);
 
-  // Live: alle 60 s neu laden, solange ein Spiel läuft
-  if (data.fixtures.some((f) => f.live)) {
+  // Live: alle 60 s neu laden, solange ein Spiel läuft (oder die Spiele noch geladen werden)
+  if (data.loading || data.fixtures.some((f) => f.live)) {
     state.pollTimer = setInterval(() => {
       if (!document.activeElement?.closest(".board")) renderFixtures(leagueId);
     }, 60000);
@@ -206,7 +209,9 @@ function matchRow(f) {
   const tip = f.tip;
   const time = f.live
     ? `<span class="live-badge">${f.status === "HT" ? "Pause" : `${f.elapsed ?? ""}'`}</span>`
-    : FINISHED.includes(f.status) ? `<span class="time">Ende</span>` : `<span class="time">${fmtTime.format(new Date(f.kickoff))}</span>`;
+    : FINISHED.includes(f.status) ? `<span class="time">Ende</span>`
+    : NOT_PLAYED[f.status] ? `<span class="time off">${NOT_PLAYED[f.status]}</span>`
+    : `<span class="time">${fmtTime.format(new Date(f.kickoff))}</span>`;
 
   let middle, side;
   if (f.open) {
