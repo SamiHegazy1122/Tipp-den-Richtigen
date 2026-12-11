@@ -8,6 +8,7 @@ import secrets
 import time
 from datetime import timedelta
 from functools import wraps
+from urllib.parse import parse_qsl, urlencode
 
 from flask import Flask, jsonify, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -37,7 +38,26 @@ def secret_key():
         conn.close()
 
 
+def restore_vercel_path(wsgi_app):
+    """Absicherung für alte Umleitungen auf /api/index?__path=/...
+
+    Vercel startet app.py heute direkt als Flask-App (ohne Rewrites in vercel.json).
+    Falls doch noch eine alte Umleitung greift, wird hier die ursprüngliche Adresse wiederhergestellt.
+    """
+    def middleware(environ, start_response):
+        query = parse_qsl(environ.get("QUERY_STRING", ""), keep_blank_values=True)
+        original = next((v for k, v in query if k == "__path"), None)
+        if original is not None:
+            environ["PATH_INFO"] = "/" + original.lstrip("/")
+            environ["QUERY_STRING"] = urlencode([(k, v) for k, v in query if k != "__path"])
+        elif environ.get("PATH_INFO", "").rstrip("/") in ("/api/index", "/api/index.py"):
+            environ["PATH_INFO"] = "/"
+        return wsgi_app(environ, start_response)
+    return middleware
+
+
 app = Flask(__name__)
+app.wsgi_app = restore_vercel_path(app.wsgi_app)
 app.permanent_session_lifetime = timedelta(days=30)
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.getenv("COOKIE_SECURE", "1" if config.SERVERLESS else "0") == "1"  # live nur über https
