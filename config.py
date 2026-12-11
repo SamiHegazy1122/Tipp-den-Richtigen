@@ -9,7 +9,20 @@ load_dotenv()
 SECRET_KEY = os.getenv("SECRET_KEY", "").strip()  # leer = wird einmalig erzeugt und in der DB gespeichert
 DATABASE = os.getenv("DATABASE", os.path.join(os.path.dirname(__file__), "tippspiel.db"))
 # Live (Vercel + Neon): Postgres-Verbindung. Leer = lokale SQLite-Datei (DATABASE).
-DATABASE_URL = (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "").strip()
+def _find_database_url():
+    """Postgres-Adresse suchen: eigene Variable, Neon (POSTGRES_URL) oder Supabase über Vercel.
+    Vercel setzt bei Supabase/Neon je nach Einstellung einen Präfix davor, z. B. STORAGE_POSTGRES_URL."""
+    for name in ("DATABASE_URL", "POSTGRES_URL"):
+        if os.getenv(name, "").strip():
+            return os.getenv(name).strip()
+    for suffix in ("_DATABASE_URL", "_POSTGRES_URL", "_POSTGRES_URL_NON_POOLING"):
+        for name, value in sorted(os.environ.items()):
+            if name.endswith(suffix) and value.strip().startswith("postgres"):
+                return value.strip()
+    return ""
+
+
+DATABASE_URL = _find_database_url()
 # Auf Vercel läuft jede Anfrage einzeln (kein Dauer-Prozess) -> Abgleich passiert bei Seitenaufrufen + Cron
 SERVERLESS = bool(os.getenv("VERCEL"))
 # Ohne Postgres auf Vercel: SQLite nach /tmp (einziger beschreibbarer Ort). Daten gehen dort verloren -> Hinweis im Frontend.

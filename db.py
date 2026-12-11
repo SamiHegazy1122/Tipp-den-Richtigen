@@ -107,11 +107,27 @@ def to_postgres(sql):
     return sql
 
 
+# Erlaubte Zusätze in der Postgres-Adresse. Supabase hängt z. B. "supa=base-pooler.x" an, das psycopg ablehnt.
+PG_PARAMS = {"host", "port", "dbname", "user", "password", "sslmode", "sslrootcert", "sslcert", "sslkey", "connect_timeout", "application_name",
+             "options", "target_session_attrs", "channel_binding", "gssencmode"}
+
+
+def clean_url(url):
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    parts = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query) if k in PG_PARAMS]
+    if not any(k == "sslmode" for k, _ in query) and parts.hostname not in (None, "", "localhost", "127.0.0.1"):
+        query.append(("sslmode", "require"))  # Cloud-Datenbanken nur verschlüsselt
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
 class PgConnection:
     def __init__(self, url):
         import psycopg  # nur nötig, wenn Postgres verwendet wird
 
-        self._conn = psycopg.connect(url, autocommit=False, connect_timeout=10)
+        # prepare_threshold=None: nötig für Verbindungs-Pooler (Supabase Port 6543, Neon "-pooler")
+        self._conn = psycopg.connect(clean_url(url), autocommit=False, connect_timeout=10, prepare_threshold=None)
 
     def execute(self, sql, params=()):
         cur = self._conn.cursor()
