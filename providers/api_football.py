@@ -39,7 +39,8 @@ class ApiFootballProvider:
             raise RuntimeError(f"API-Football Fehler: {data['errors']}")
 
         conn.execute(
-            "INSERT OR REPLACE INTO api_cache(key, payload, expires_at) VALUES (?,?,?)",
+            "INSERT INTO api_cache(key, payload, expires_at) VALUES (?,?,?) "
+            "ON CONFLICT(key) DO UPDATE SET payload=excluded.payload, expires_at=excluded.expires_at",
             (key, json.dumps(data["response"]), time.time() + ttl),
         )
         conn.commit()

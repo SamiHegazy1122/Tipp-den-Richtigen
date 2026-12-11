@@ -50,9 +50,11 @@ def upsert_fixtures(db, fixtures):
                 ON CONFLICT(id) DO UPDATE SET
                   status=excluded.status, elapsed=excluded.elapsed, kickoff=excluded.kickoff,
                   goals_home=excluded.goals_home, goals_away=excluded.goals_away,
-                  home_logo=COALESCE(excluded.home_logo, home_logo), away_logo=COALESCE(excluded.away_logo, away_logo),
-                  odd_home=COALESCE(excluded.odd_home, odd_home), odd_draw=COALESCE(excluded.odd_draw, odd_draw),
-                  odd_away=COALESCE(excluded.odd_away, odd_away), updated_at=CURRENT_TIMESTAMP""",
+                  home_logo=COALESCE(excluded.home_logo, fixtures.home_logo),
+                  away_logo=COALESCE(excluded.away_logo, fixtures.away_logo),
+                  odd_home=COALESCE(excluded.odd_home, fixtures.odd_home),
+                  odd_draw=COALESCE(excluded.odd_draw, fixtures.odd_draw),
+                  odd_away=COALESCE(excluded.odd_away, fixtures.odd_away), updated_at=CURRENT_TIMESTAMP""",
             [row[k] for k in FIELDS],
         )
     db.commit()
@@ -114,6 +116,7 @@ def evaluate_tips(db):
 
 
 def refresh_results(db, from_request=False):
+    """Endresultate holen und Tipps auswerten (bei Seitenaufrufen nur, wenn kein Hintergrund-Abgleich läuft)."""
     if not (from_request and BACKGROUND["running"]):
         update_pending_results(db)
     evaluate_tips(db)
@@ -129,14 +132,17 @@ FULL_SYNC_EVERY = 30 * 60   # alle Ligen neu laden (Spielpläne, Resultate, Quot
 LIVE_CHECK_EVERY = 90       # laufende Spiele aktualisieren (fragt nur, wenn wirklich ein Spiel läuft)
 
 
-def full_sync(db):
+def full_sync(db, deadline=None):
     # 1. Durchgang: nur Spielpläne -> alle Ligen schnell sichtbar
     # 2. Durchgang: alle gespielten Spieltage für die Quoten (beim ersten Start langsam, danach im Cache)
     for with_odds in (False, True):
         for league in config.LEAGUES:
+            if deadline and time.time() > deadline:  # Vercel: Zeitlimit pro Aufruf
+                break
             try:
                 upsert_fixtures(db, provider.get_fixtures(league["id"], with_odds=with_odds))
             except Exception as exc:  # eine Liga kaputt -> die anderen trotzdem laden
+                db.rollback()
                 log.warning("Sync %s fehlgeschlagen: %s", league["name"], exc)
     refresh_results(db)
     BACKGROUND["last_full_sync"] = now_utc().isoformat()

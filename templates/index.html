@@ -4,50 +4,70 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tipp den Richtigen</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+  <meta name="description" content="Tippspiel ohne Geld: Tippe echte Fussballspiele aus 12 Ligen, sammle Punkte und steig in der Rangliste auf.">
+  <meta name="theme-color" content="#15201b">
+  <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/archivo-latin-standard-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <!-- Login / Registrieren -->
+  <!-- Startseite für Besucher: Erklärung + Login / Registrieren -->
   <section id="auth" class="auth" hidden>
-    <div class="auth-box">
-      <h1 class="logo">Tipp den Richtigen</h1>
-      <p class="auth-sub">Tippe Spiele aus 12 Ligen – von der Süper Lig bis zur Saudi Pro League. Keine Einsätze, nur Punkte und Ehre.</p>
-      <form id="auth-form">
-        <label>Benutzername <input name="username" autocomplete="username" required minlength="3" maxlength="20"></label>
-        <label>Passwort <input name="password" type="password" autocomplete="current-password" required minlength="6"></label>
-        <p class="form-error" id="auth-error" role="alert"></p>
-        <button class="btn btn-primary" type="submit" data-mode="login">Einloggen</button>
-        <button class="btn btn-ghost" type="button" id="auth-switch">Neu hier? Konto erstellen</button>
-      </form>
+    <div class="auth-intro">
+      <a class="brand" href="#"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt=""><span>Tipp den <em>Richtigen</em></span></a>
+      <h1>Das Tippspiel für echte Fussballfans.</h1>
+      <p>Tippe die Resultate echter Spiele aus 12 Ligen – von der Süper Lig bis zur Saudi Pro League. Kein Geld, keine Wetten: nur Punkte, Ränge und die Ehre.</p>
+      <ul class="facts">
+        <li><span class="n">1</span><div><b>Liga wählen</b>Premier League, Serie A, Super League, Botola Pro und mehr.</div></li>
+        <li><span class="n">2</span><div><b>Resultat tippen</b>Bis zum Anpfiff kannst du deinen Tipp jederzeit ändern.</div></li>
+        <li><span class="n">3</span><div><b>Punkte sammeln</b>Exakter Tipp 10 Punkte, richtige Tendenz 4 Punkte – mal die Quote.</div></li>
+      </ul>
+      <p class="small">Kostenlos. Keine Einsätze, keine Auszahlungen, keine Werbung.</p>
+    </div>
+    <div class="auth-form-wrap">
+      <div class="auth-card">
+        <h2 id="auth-title">Einloggen</h2>
+        <p class="sub" id="auth-sub">Schön, dass du wieder da bist.</p>
+        <form id="auth-form">
+          <label>Benutzername <input name="username" autocomplete="username" required minlength="3" maxlength="20"></label>
+          <label>Passwort <input name="password" type="password" autocomplete="current-password" required minlength="6"></label>
+          <p class="form-error" id="auth-error" role="alert"></p>
+          <button class="btn btn-primary" type="submit" data-mode="login">Einloggen</button>
+          <button class="btn btn-ghost" type="button" id="auth-switch">Neu hier? Konto erstellen</button>
+        </form>
+      </div>
     </div>
   </section>
 
   <!-- App -->
   <div id="app" hidden>
     <header class="topbar">
-      <a class="logo" href="#ligen">Tipp den Richtigen</a>
+      <a class="brand" href="#ligen" aria-label="Tipp den Richtigen – Hauptmenü"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt=""><span>Tipp den <em>Richtigen</em></span></a>
       <nav class="tabs" aria-label="Hauptnavigation">
         <a href="#ligen" data-tab="ligen">Hauptmenü</a>
         <a href="#tipps" data-tab="tipps">Meine Tipps</a>
         <a href="#rangliste" data-tab="rangliste">Rangliste</a>
+        <a href="#info" data-tab="info">So geht's</a>
       </nav>
       <div class="me">
-        <div class="me-rank" id="me-rank"></div>
-        <div class="me-points"><strong id="me-points">0</strong> Punkte</div>
+        <span class="me-hello">Hallo, <b id="me-name"></b></span>
+        <span class="me-rank" id="me-rank"></span>
+        <span class="me-points"><strong id="me-points">0</strong> Punkte</span>
         <button class="btn-link" id="logout">Abmelden</button>
       </div>
     </header>
     <div class="rank-progress" aria-hidden="true"><div id="rank-bar"></div></div>
 
     <div class="demo-bar" id="demo-bar" hidden>
-      Demo-Modus: Es laufen Testspiele, weil kein API-Key gesetzt ist.
+      Demo-Modus: Es laufen Testspiele statt echter Spiele.
       <button class="btn btn-small" id="demo-finish">Getippte Spiele jetzt beenden</button>
     </div>
 
     <main id="view" class="view"></main>
+    <footer class="site-foot">
+      <span>Tipp den Richtigen · Tippspiel ohne Geldeinsatz</span>
+      <span>Spieldaten: TheSportsDB · Zeiten in Schweizer Zeit · <a href="#info">So geht's</a></span>
+    </footer>
   </div>
 
   <!-- Animation bei richtigem Tipp -->
@@ -57,9 +77,9 @@
       <svg class="goal" viewBox="0 0 200 110" aria-hidden="true">
         <g class="net">
           <path d="M20 100V20h160v80" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
-          <path d="M40 20v80M60 20v80M80 20v80M100 20v80M120 20v80M140 20v80M160 20v80M20 40h160M20 60h160M20 80h160" stroke="#9fc2ff" stroke-width="1.2" opacity=".6"/>
+          <path d="M40 20v80M60 20v80M80 20v80M100 20v80M120 20v80M140 20v80M160 20v80M20 40h160M20 60h160M20 80h160" stroke="#a9cdb9" stroke-width="1.2" opacity=".5"/>
         </g>
-        <g class="ball"><circle cx="0" cy="0" r="11" fill="#fff"/><path d="M0-5l5 3.5-2 6h-6l-2-6z" fill="#0a1a3f"/></g>
+        <g class="ball"><circle cx="0" cy="0" r="11" fill="#fff"/><path d="M0-5l5 3.5-2 6h-6l-2-6z" fill="#15201b"/></g>
       </svg>
       <h2 id="celebrate-title">Volltreffer!</h2>
       <p id="celebrate-match"></p>

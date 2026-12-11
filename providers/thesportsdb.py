@@ -33,6 +33,17 @@ UPCOMING_ROUNDS = 2        # aktuelle + nächste Runde
 MIN_INTERVAL = 2.5         # Sekunden zwischen zwei Requests (Gratis-Key: ca. 10 am Stück, dann Pause)
 
 
+BLOCK_KEY = "tsdb:blocked"  # gespeicherte Sperre nach "zu viele Anfragen"
+
+
+class RateLimited(RuntimeError):
+    pass
+
+
+class BudgetExhausted(RuntimeError):
+    pass
+
+
 class TheSportsDBProvider:
     remaining = "TheSportsDB (gratis)"
 
@@ -41,46 +52,75 @@ class TheSportsDBProvider:
         self.session.headers["User-Agent"] = "TippDenRichtigen/1.0"
         self._last_request = 0.0
         self._lock = threading.Lock()  # Hintergrund-Abgleich und Seitenaufrufe teilen sich das Limit
+        self._local = threading.local()  # Anfrage-Kontingent pro Seitenaufruf (Vercel)
 
     # ---------- Hilfsfunktionen ----------
-    def _get(self, path, params, ttl, cache_only=False):
-        key = f"tsdb{path}?{json.dumps(params, sort_keys=True)}"
+    def set_budget(self, n):
+        """Höchstens n echte API-Anfragen für den aktuellen Seitenaufruf (None = unbegrenzt)."""
+        self._local.budget = n
+
+    @staticmethod
+    def _cache_row(key):
         conn = connect()
-        row = None
         try:
-            row = conn.execute("SELECT payload, expires_at FROM api_cache WHERE key=?", (key,)).fetchone()
-            if row and (cache_only or row["expires_at"] > time.time()):
-                return json.loads(row["payload"])
-            if cache_only:
-                return {}
-            data = self._request(path, params)
-            ttl = ttl(data) if callable(ttl) else ttl
-            conn.execute("INSERT OR REPLACE INTO api_cache(key, payload, expires_at) VALUES (?,?,?)",
+            return conn.execute("SELECT payload, expires_at FROM api_cache WHERE key=?", (key,)).fetchone()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _cache_store(key, data, ttl):
+        conn = connect()
+        try:
+            conn.execute("INSERT INTO api_cache(key, payload, expires_at) VALUES (?,?,?) "
+                         "ON CONFLICT(key) DO UPDATE SET payload=excluded.payload, expires_at=excluded.expires_at",
                          (key, json.dumps(data), time.time() + ttl))
             conn.commit()
-            return data
+        finally:
+            conn.close()
+
+    def _get(self, path, params, ttl, cache_only=False):
+        key = f"tsdb{path}?{json.dumps(params, sort_keys=True)}"
+        row = self._cache_row(key)
+        if row and (cache_only or row["expires_at"] > time.time()):
+            return json.loads(row["payload"])
+        if cache_only:
+            return {}
+        try:
+            data = self._request(path, params)
         except Exception:
             if row:  # Netz weg / Limit erreicht -> lieber alte Daten als gar keine
                 return json.loads(row["payload"])
             raise
-        finally:
-            conn.close()
+        self._cache_store(key, data, ttl(data) if callable(ttl) else ttl)
+        return data
 
     def _request(self, path, params):
+        budget = getattr(self._local, "budget", None)
+        if budget is not None:
+            if budget <= 0:
+                raise BudgetExhausted("Anfrage-Kontingent für diesen Aufruf aufgebraucht")
+            self._local.budget = budget - 1
+        blocked = self._cache_row(BLOCK_KEY)  # Sperre gilt für alle Server-Instanzen (in der DB gespeichert)
+        if blocked and blocked["expires_at"] > time.time():
+            raise RateLimited("TheSportsDB: Limit erreicht, später wieder")
         with self._lock:
-            for attempt in range(4):
-                wait = MIN_INTERVAL - (time.time() - self._last_request)
+            for attempt in range(1 if config.SERVERLESS else 4):
+                wait = (0.3 if config.SERVERLESS else MIN_INTERVAL) - (time.time() - self._last_request)
                 if wait > 0:
                     time.sleep(wait)
                 self._last_request = time.time()
-                res = self.session.get(f"{config.THESPORTSDB_URL}/{path}", params=params, timeout=15)
+                res = self.session.get(f"{config.THESPORTSDB_URL}/{path}", params=params, timeout=10)
                 if res.status_code == 429:  # Limit erreicht -> so lange warten, wie der Server sagt
                     retry = res.headers.get("Retry-After", "")
-                    time.sleep(min(180, int(retry) + 2) if retry.isdigit() else 30 * (attempt + 1))
+                    pause = min(180, int(retry) + 2) if retry.isdigit() else 30 * (attempt + 1)
+                    if config.SERVERLESS:  # auf Vercel nicht warten, sondern Sperre merken
+                        self._cache_store(BLOCK_KEY, {}, pause)
+                        break
+                    time.sleep(pause)
                     continue
                 res.raise_for_status()
                 return res.json() or {}
-        raise RuntimeError("TheSportsDB: zu viele Anfragen, bitte kurz warten")
+        raise RateLimited("TheSportsDB: zu viele Anfragen, bitte kurz warten")
 
     def _next(self, tsdb_id):
         """Nächstes Spiel der Liga -> (Saison, aktuelle Runde). Spart eine eigene Saison-Anfrage."""
@@ -151,8 +191,14 @@ class TheSportsDBProvider:
         # Erster Durchgang: nur die aktuelle Runde frisch laden, alles andere aus dem Cache (falls vorhanden)
         upcoming = [e for i, r in enumerate(range(rnd, rnd + UPCOMING_ROUNDS))
                     for e in self._round(tsdb_id, season, r, cache_only=not with_odds and i > 0)]
-        past = [e for r in range(max(1, rnd - PAST_ROUNDS), rnd)
-                for e in self._round(tsdb_id, season, r, cache_only=not with_odds)]
+        past = []
+        for r in range(rnd - 1, max(0, rnd - PAST_ROUNDS - 1), -1):  # neueste zuerst
+            try:
+                past += self._round(tsdb_id, season, r, cache_only=not with_odds)
+            except (RateLimited, BudgetExhausted):
+                with_odds = False  # Rest beim nächsten Mal, bis dahin nur aus dem Cache
+                past += self._round(tsdb_id, season, r, cache_only=True)
+        past.sort(key=lambda e: e.get("strTimestamp") or "")
 
         fixtures = [self._normalize(e) for e in past[-12:] + upcoming]
         results = [(f["home_name"], f["away_name"], f["goals_home"], f["goals_away"])

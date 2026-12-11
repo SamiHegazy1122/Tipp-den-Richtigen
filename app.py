@@ -2,7 +2,10 @@
 
 Start:  python app.py   ->  http://localhost:5000
 """
+import hmac
 import os
+import secrets
+import time
 from datetime import timedelta
 from functools import wraps
 
@@ -13,20 +16,42 @@ import config
 import crests
 import scoring
 import services
-from db import close_db, get_db, init_db
+from db import close_db, connect, get_db, init_db
+
+
+def secret_key():
+    """SECRET_KEY aus der Umgebung – sonst einmal zufällig erzeugen und in der DB merken (Logins bleiben gültig)."""
+    if config.SECRET_KEY:
+        return config.SECRET_KEY
+    conn = connect()
+    try:
+        row = conn.execute("SELECT payload FROM api_cache WHERE key='app:secret_key'").fetchone()
+        if row:
+            return row["payload"]
+        key = secrets.token_hex(32)
+        conn.execute("INSERT INTO api_cache(key, payload, expires_at) VALUES ('app:secret_key', ?, ?) "
+                     "ON CONFLICT(key) DO NOTHING", (key, time.time() + 100 * 365 * 86400))
+        conn.commit()
+        return conn.execute("SELECT payload FROM api_cache WHERE key='app:secret_key'").fetchone()["payload"]
+    finally:
+        conn.close()
+
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = config.SECRET_KEY
 app.permanent_session_lifetime = timedelta(days=30)
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.getenv("COOKIE_SECURE", "1" if config.SERVERLESS else "0") == "1"  # live nur über https
 app.teardown_appcontext(close_db)
-init_db()
+init_db().close()
+app.config["SECRET_KEY"] = secret_key()
 with app.app_context():
     services.remove_demo_fixtures(get_db())
 
 # Echtzeit-Abgleich im Hintergrund (nur mit TheSportsDB – API-Football Free hat nur 100 Requests/Tag).
 # Beim Debug-Reloader nur im eigentlichen Server-Prozess starten, nicht doppelt.
 _reloader_parent = __name__ == "__main__" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"
-if config.DATA_SOURCE == "thesportsdb" and os.getenv("BACKGROUND_SYNC", "1") != "0" and not _reloader_parent:
+if (config.DATA_SOURCE == "thesportsdb" and not config.SERVERLESS
+        and os.getenv("BACKGROUND_SYNC", "1") != "0" and not _reloader_parent):
     services.start_background_sync()
 
 LEAGUES_BY_ID = {l["id"]: l for l in config.LEAGUES}
@@ -44,6 +69,13 @@ def login_required(fn):
 
 def error(msg, code=400):
     return jsonify(error=msg), code
+
+
+@app.before_request
+def limit_api_requests():
+    """Auf Vercel: pro Seitenaufruf nur wenige Anfragen an die Datenquelle (schnelle Antwort, Gratis-Limit)."""
+    if config.SERVERLESS and hasattr(services.provider, "set_budget"):
+        services.provider.set_budget(4)
 
 
 # ---------------------------------------------------------------- Seiten
@@ -71,12 +103,13 @@ def register():
     db = get_db()
     if db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
         return error("Benutzername ist schon vergeben")
-    cur = db.execute("INSERT INTO users(username, password_hash) VALUES (?,?)",
-                     (username, generate_password_hash(password)))
+    now = services.now_utc().isoformat()
+    user_id = db.execute("INSERT INTO users(username, password_hash, last_login) VALUES (?,?,?) RETURNING id",
+                         (username, generate_password_hash(password), now)).fetchone()[0]
     db.commit()
     session.permanent = True
-    session["user_id"] = cur.lastrowid
-    return jsonify(ok=True)
+    session["user_id"] = user_id
+    return jsonify(ok=True, new=True)
 
 
 @app.post("/api/login")
@@ -85,9 +118,12 @@ def login():
     user = get_db().execute("SELECT * FROM users WHERE username=?", (data.get("username", "").strip(),)).fetchone()
     if not user or not check_password_hash(user["password_hash"], data.get("password", "")):
         return error("Benutzername oder Passwort falsch", 401)
+    db = get_db()
+    db.execute("UPDATE users SET last_login=? WHERE id=?", (services.now_utc().isoformat(), user["id"]))
+    db.commit()
     session.permanent = True
     session["user_id"] = user["id"]
-    return jsonify(ok=True)
+    return jsonify(ok=True, new=False)
 
 
 @app.post("/api/logout")
@@ -102,12 +138,15 @@ def me():
     db = get_db()
     services.refresh_results(db, from_request=True)  # neue Endresultate holen + Tipps auswerten
     uid = session["user_id"]
-    user = db.execute("SELECT id, username FROM users WHERE id=?", (uid,)).fetchone()
+    user = db.execute("SELECT id, username, created_at FROM users WHERE id=?", (uid,)).fetchone()
+    if not user:  # Konto gibt es nicht mehr (z. B. neue Datenbank)
+        session.clear()
+        return error("Bitte zuerst einloggen", 401)
     points = services.user_points(db, uid)
     stats = db.execute(
         """SELECT COUNT(*) total,
-                  SUM(result_type='exact') exact,
-                  SUM(result_type='tendency') tendency
+                  SUM(CASE WHEN result_type='exact' THEN 1 ELSE 0 END) exact,
+                  SUM(CASE WHEN result_type='tendency' THEN 1 ELSE 0 END) tendency
            FROM tips WHERE user_id=? AND points IS NOT NULL""", (uid,)).fetchone()
     # Neu ausgewertete Treffer -> Frontend zeigt die Animation
     new_hits = [dict(r) for r in db.execute(
@@ -144,6 +183,7 @@ def league_fixtures(league_id):
         fixtures = services.sync_league(db, league_id)
     except Exception as exc:  # API down / Limit erreicht -> mit gespeicherten Daten weiter
         app.logger.warning("Sync fehlgeschlagen: %s", exc)
+        db.rollback()
         fixtures = [dict(r) for r in db.execute(
             "SELECT * FROM fixtures WHERE league_id=? ORDER BY kickoff DESC LIMIT 20", (league_id,))]
     services.evaluate_tips(db)
@@ -153,8 +193,9 @@ def league_fixtures(league_id):
         f["tip"] = tips.get(f["id"])
         f["open"] = f["status"] == "NS" and services.parse(f["kickoff"]) > services.now_utc()
         f["live"] = f["status"] in services.LIVE
-    return jsonify(league=LEAGUES_BY_ID[league_id], fixtures=fixtures,
-                   loading=not fixtures and services.BACKGROUND["running"] and not services.BACKGROUND["last_full_sync"])
+    loading = (not fixtures and config.DATA_SOURCE == "thesportsdb"
+               and (config.SERVERLESS or not services.BACKGROUND["last_full_sync"]))
+    return jsonify(league=LEAGUES_BY_ID[league_id], fixtures=fixtures, loading=loading)
 
 
 # ---------------------------------------------------------------- Tipps
@@ -212,13 +253,33 @@ def leaderboard():
     rows = get_db().execute(
         """SELECT u.id, u.username,
                   COALESCE(SUM(t.points),0) AS points,
-                  COALESCE(SUM(t.result_type='exact'),0) AS exact,
-                  COALESCE(SUM(t.result_type='tendency'),0) AS tendency,
+                  COALESCE(SUM(CASE WHEN t.result_type='exact' THEN 1 ELSE 0 END),0) AS exact,
+                  COALESCE(SUM(CASE WHEN t.result_type='tendency' THEN 1 ELSE 0 END),0) AS tendency,
                   COUNT(t.id) AS tips
            FROM users u LEFT JOIN tips t ON t.user_id=u.id
            GROUP BY u.id ORDER BY points DESC, exact DESC, u.username LIMIT 100""").fetchall()
     return jsonify([{**dict(r), "place": i + 1, "rank": scoring.rank_for(r["points"]),
                      "me": r["id"] == session["user_id"]} for i, r in enumerate(rows)])
+
+
+# ---------------------------------------------------------------- Regelmässiger Abgleich (Vercel Cron)
+@app.route("/api/cron", methods=["GET", "POST"])
+def cron():
+    """Vercel ruft das automatisch auf (vercel.json). Auch von aussen nutzbar: /api/cron?key=CRON_SECRET"""
+    sent = request.headers.get("Authorization", "").removeprefix("Bearer ").strip() or request.args.get("key", "")
+    from_vercel = request.headers.get("User-Agent", "").startswith("vercel-cron")
+    if config.CRON_SECRET:
+        allowed = hmac.compare_digest(sent, config.CRON_SECRET)
+    else:  # ohne CRON_SECRET nur der Vercel-eigene Cron (löst nur einen Abgleich aus, nichts Gefährliches)
+        allowed = from_vercel
+    if not allowed:
+        return error("Nicht erlaubt", 403)
+    if hasattr(services.provider, "set_budget"):
+        services.provider.set_budget(30)
+    db = get_db()
+    started = time.time()
+    services.full_sync(db, deadline=started + 50)
+    return jsonify(ok=True, seconds=round(time.time() - started, 1))
 
 
 # ---------------------------------------------------------------- Nur Demo
@@ -237,7 +298,7 @@ def demo_finish():
 def public_config():
     return jsonify(points_exact=config.POINTS_EXACT, points_tendency=config.POINTS_TENDENCY,
                    ranks=[{"min": m, "name": n, "icon": i} for m, n, i in config.RANKS],
-                   regions=config.REGIONS)
+                   regions=config.REGIONS, default_quote=config.DEFAULT_QUOTE)
 
 
 if __name__ == "__main__":

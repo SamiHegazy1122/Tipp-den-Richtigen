@@ -40,13 +40,15 @@ function crest(name) {
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
   const initials = name.replace(/^(FC|AS|SC|CS|US|RC|JS|MC|CR|ES|AC|SSC|BSC)\s+/i, "").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-  return `<svg class="fallback" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 29 5v10c0 8-6 13-13 16C9 28 3 23 3 15V5z" fill="hsl(${h} 65% 42%)" stroke="#fff" stroke-width="1.5"/>
-    <text x="16" y="20" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="11" fill="#fff">${esc(initials)}</text></svg>`;
+  return `<svg class="fallback" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 29 5v10c0 8-6 13-13 16C9 28 3 23 3 15V5z" fill="hsl(${h} 22% 38%)"/>
+    <text x="16" y="20" text-anchor="middle" font-family="Archivo, sans-serif" font-weight="700" font-size="11" fill="#fff">${esc(initials)}</text></svg>`;
 }
 function logo(url, name) {
   if (!url) return crest(name);
   return `<img src="${esc(url)}" alt="" loading="lazy" onerror="this.outerHTML=window.crestFor(${esc(JSON.stringify(name))})">`;
 }
+// Vereinswappen auf einheitlicher runder Plakette (size: "", "sm", "xs")
+const plate = (url, name, size = "") => `<span class="crest ${size}" title="${esc(name)}">${logo(url, name)}</span>`;
 window.crestFor = crest;
 
 // ---------------------------------------------------------------- Login
@@ -61,6 +63,9 @@ $("#auth-switch").addEventListener("click", () => {
   btn.dataset.mode = register ? "register" : "login";
   btn.textContent = register ? "Konto erstellen" : "Einloggen";
   $("#auth-switch").textContent = register ? "Schon ein Konto? Einloggen" : "Neu hier? Konto erstellen";
+  $("#auth-title").textContent = register ? "Konto erstellen" : "Einloggen";
+  $("#auth-sub").textContent = register ? "Nur Benutzername und Passwort – keine E-Mail nötig." : "Schön, dass du wieder da bist.";
+  $("#auth-form input[name=password]").autocomplete = register ? "new-password" : "current-password";
   $("#auth-error").textContent = "";
 });
 
@@ -69,7 +74,9 @@ $("#auth-form").addEventListener("submit", async (e) => {
   const form = new FormData(e.target);
   const mode = $("#auth-form button[type=submit]").dataset.mode;
   try {
-    await api(`/api/${mode}`, { method: "POST", body: { username: form.get("username"), password: form.get("password") } });
+    const res = await api(`/api/${mode}`, { method: "POST", body: { username: form.get("username"), password: form.get("password") } });
+    sessionStorage.setItem("greet", res.new ? "new" : "back");
+    if (location.hash && location.hash !== "#ligen") history.replaceState(null, "", "#ligen");
     $("#auth-error").textContent = "";
     start();
   } catch (err) {
@@ -79,6 +86,7 @@ $("#auth-form").addEventListener("submit", async (e) => {
 
 $("#logout").addEventListener("click", async () => {
   await api("/api/logout", { method: "POST" });
+  sessionStorage.removeItem("greet");
   showAuth();
 });
 
@@ -87,19 +95,21 @@ async function loadMe() {
   const me = await api("/api/me");
   state.me = me;
   $("#me-points").textContent = me.points;
-  $("#me-rank").textContent = `${me.rank.icon} ${me.rank.name}`;
+  $("#me-name").textContent = me.user.username;
+  $("#me-rank").textContent = me.rank.name;
   $("#me-rank").title = me.rank.next ? `Noch ${me.rank.next.min - me.points} Punkte bis ${me.rank.next.name}` : "Höchster Rang erreicht";
   $("#rank-bar").style.width = `${me.rank.progress * 100}%`;
   if (me.new_hits.length) celebrate(me.new_hits);
 }
 
 // ---------------------------------------------------------------- Router
-const routes = { ligen: renderHome, liga: renderFixtures, tipps: renderTips, rangliste: renderLeaderboard };
+const routes = { ligen: renderHome, liga: renderFixtures, tipps: renderTips, rangliste: renderLeaderboard, info: renderInfo };
 
 function route() {
   clearInterval(state.pollTimer);
   const [name, id] = (location.hash.slice(1) || "ligen").split("/");
   document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === (name === "liga" ? "ligen" : name)));
+  window.scrollTo(0, 0);
   (routes[name] || renderHome)(id);
 }
 window.addEventListener("hashchange", route);
@@ -129,8 +139,19 @@ async function renderHome() {
     return tiles ? `<h3 class="region">${esc(r)}</h3><div class="league-list">${tiles}</div>` : "";
   }).join("");
 
+  const name = esc(state.me.user.username);
+  const greet = sessionStorage.getItem("greet");
+  const title = greet === "new" ? `Willkommen, ${name}!` : `Hallo ${name}, willkommen zurück!`;
+  const nextTip = open.find((t) => !t.live);
+  const sub = open.some((t) => t.live) ? "Gerade läuft ein Spiel, auf das du getippt hast."
+    : greet === "new" ? `Neu hier? <a href="#info">So funktioniert Tipp den Richtigen</a>.`
+    : "Wähle eine Liga und tippe die nächsten Spiele.";
+
   view.innerHTML = `
-    <h1>Hauptmenü</h1>
+    <div class="hello">
+      <div><h1>${title}</h1><p>${sub}</p></div>
+      ${nextTip ? `<div class="next">Nächster Tipp: <b>${esc(nextTip.home_name)} – ${esc(nextTip.away_name)}</b>, ${fmtShort.format(new Date(nextTip.kickoff))}</div>` : ""}
+    </div>
     <section class="panel">
       <div class="panel-head"><h2>Deine Tippeinsätze</h2>${tips.length ? `<a href="#tipps">Alle Tipps</a>` : ""}</div>
       <div class="stats">
@@ -143,7 +164,7 @@ async function renderHome() {
         : `<p class="empty">Noch keine Tipps. Wähle unten eine Liga und tippe dein erstes Spiel.</p>`}
     </section>
     <h2>Liga wählen</h2>
-    <p class="lead">Exaktes Resultat: ${state.config.points_exact} Punkte × Quote. Nur Sieger oder Unentschieden richtig: ${state.config.points_tendency} Punkte × Quote. Je mutiger der Tipp, desto mehr Punkte.</p>
+    <p class="lead">Exaktes Resultat: ${state.config.points_exact} Punkte × Quote. Nur Sieger oder Unentschieden richtig: ${state.config.points_tendency} Punkte × Quote. <a href="#info">Mehr dazu</a></p>
     ${regions}`;
 }
 
@@ -159,8 +180,8 @@ function tipCard(t) {
   return `<a class="tip-card ${t.live ? "is-live" : ""}" href="#liga/${t.league_id}">
     <div class="tip-league">${t.league_logo ? logo(t.league_logo, t.league || "") : ""}<span>${esc(t.league_code || t.league || "")}</span></div>
     <div class="tip-teams">
-      <div class="tip-team">${logo(t.home_logo, t.home_name)}<span>${esc(t.home_name)}</span></div>
-      <div class="tip-team">${logo(t.away_logo, t.away_name)}<span>${esc(t.away_name)}</span></div>
+      <div class="tip-team">${plate(t.home_logo, t.home_name, "sm")}<span>${esc(t.home_name)}</span></div>
+      <div class="tip-team">${plate(t.away_logo, t.away_name, "sm")}<span>${esc(t.away_name)}</span></div>
     </div>
     <div class="tip-score"><small>Dein Tipp</small><b>${t.tip_home}:${t.tip_away}</b></div>
     <div class="tip-status">${status}</div>
@@ -231,9 +252,9 @@ function matchRow(f) {
   return `<div class="match ${f.live ? "is-live" : ""}" data-id="${f.id}" data-open="${f.open ? 1 : 0}"
       data-odds='${JSON.stringify([f.odd_home, f.odd_draw, f.odd_away])}'>
     ${time}
-    <div class="team home"><span>${esc(f.home_name)}</span>${logo(f.home_logo, f.home_name)}</div>
+    <div class="team home"><span>${esc(f.home_name)}</span>${plate(f.home_logo, f.home_name)}</div>
     ${middle}
-    <div class="team away">${logo(f.away_logo, f.away_name)}<span>${esc(f.away_name)}</span></div>
+    <div class="team away">${plate(f.away_logo, f.away_name)}<span>${esc(f.away_name)}</span></div>
     <div class="side">${side}</div>
   </div>`;
 }
@@ -291,7 +312,7 @@ async function renderTips() {
       <thead><tr><th>Anpfiff</th><th>Spiel</th><th class="num">Tipp</th><th class="num">Resultat</th><th class="num">Quote</th><th class="num">Punkte</th></tr></thead>
       <tbody>${tips.map((t) => `<tr>
         <td>${fmtShort.format(new Date(t.kickoff))}<br><small>${esc(t.league_code ? `${t.league_code} · ${t.league}` : t.league)}</small></td>
-        <td><div class="tbl-match">${logo(t.home_logo, t.home_name)}<span>${esc(t.home_name)}</span><span class="dash">–</span>${logo(t.away_logo, t.away_name)}<span>${esc(t.away_name)}</span></div></td>
+        <td><div class="tbl-match">${plate(t.home_logo, t.home_name, "xs")}<span>${esc(t.home_name)}</span><span class="dash">–</span>${plate(t.away_logo, t.away_name, "xs")}<span>${esc(t.away_name)}</span></div></td>
         <td class="num"><b>${t.tip_home}:${t.tip_away}</b></td>
         <td class="num">${t.goals_home != null ? `${t.goals_home}:${t.goals_away}` : "–"}</td>
         <td class="num">${t.quote.toFixed(2)}</td>
@@ -311,13 +332,53 @@ async function renderLeaderboard() {
       <tbody>${rows.map((r) => `<tr class="${r.me ? "is-me" : ""}">
         <td class="place">${r.place}</td>
         <td><b>${esc(r.username)}</b>${r.me ? " (du)" : ""}</td>
-        <td>${r.rank.icon} ${esc(r.rank.name)}</td>
+        <td>${esc(r.rank.name)}</td>
         <td class="num">${r.exact}</td><td class="num">${r.tendency}</td>
         <td class="pts">${r.points}</td></tr>`).join("")}</tbody>
     </table>
     <h2>Alle Ränge</h2>
     <div class="ranks">${state.config.ranks.map((k) =>
-      `<span class="${k.name === state.me.rank.name ? "current" : ""}">${k.icon} ${esc(k.name)} ab ${k.min}</span>`).join("")}</div>`;
+      `<span class="${k.name === state.me.rank.name ? "current" : ""}">${esc(k.name)} ab ${k.min}</span>`).join("")}</div>`;
+}
+
+// ---------------------------------------------------------------- Ansicht: So geht's
+function renderInfo() {
+  const c = state.config;
+  const ex = (q) => `<div><b>${q.toFixed(2)}</b>Quote → exakt ${Math.round(c.points_exact * q)}, Tendenz ${Math.round(c.points_tendency * q)} Punkte</div>`;
+  const byRegion = c.regions.map((r) => `<li><b>${esc(r)}:</b> ${state.leagues.filter((l) => l.region === r).map((l) => esc(l.name)).join(", ")}</li>`).join("");
+  view.innerHTML = `
+    <div class="info-hero">
+      <img src="/static/img/logo.svg" alt="">
+      <div><h1>So geht's</h1>
+      <p><b>Tipp den Richtigen</b> ist ein kostenloses Tippspiel unter Freunden. Du tippst die Resultate echter Fussballspiele, sammelst Punkte und steigst in der Rangliste auf. Es geht nie um Geld.</p></div>
+    </div>
+
+    <ol class="steps">
+      <li><span class="n">1</span><b>Liga wählen</b><p>Im Hauptmenü siehst du alle ${state.leagues.length} Ligen. Ein Klick zeigt die anstehenden Spiele.</p></li>
+      <li><span class="n">2</span><b>Resultat tippen</b><p>Trag die Tore ein und speichere. Bis zum Anpfiff kannst du den Tipp ändern.</p></li>
+      <li><span class="n">3</span><b>Spiel abwarten</b><p>Laufende Spiele siehst du live. Nach dem Schlusspfiff wird dein Tipp automatisch ausgewertet.</p></li>
+      <li><span class="n">4</span><b>Punkte sammeln</b><p>Für Punkte steigst du in Rängen auf – vom ${esc(c.ranks[0].name)} bis zur ${esc(c.ranks[c.ranks.length - 1].name)}.</p></li>
+    </ol>
+
+    <h2>Punkte und Quoten</h2>
+    <div class="prose">
+      <p><b>Exaktes Resultat</b> (du tippst 2:1, es endet 2:1): ${c.points_exact} Punkte × Quote.<br>
+      <b>Richtige Tendenz</b> (du tippst 2:1, es endet 3:0 – Sieger stimmt): ${c.points_tendency} Punkte × Quote.<br>
+      <b>Daneben</b>: 0 Punkte. Wird ein Spiel abgesagt, zählt der Tipp nicht.</p>
+      <p>Die Quote zeigt, wie überraschend ein Ausgang ist. Sie wird aus allen Resultaten der laufenden Saison berechnet. Wer auf den Aussenseiter setzt und recht hat, bekommt mehr Punkte. Gibt es noch zu wenige Spiele für eine faire Quote, zählt ${c.default_quote ? c.default_quote.toFixed(1) : "2.0"}.</p>
+      <div class="example">${ex(1.5)}${ex(3.2)}${ex(6.0)}</div>
+    </div>
+
+    <h2>Die Ligen</h2>
+    <div class="prose"><ul>${byRegion}</ul></div>
+
+    <h2>Gut zu wissen</h2>
+    <div class="prose"><ul>
+      <li>Spielpläne und Resultate kommen von TheSportsDB und werden laufend aktualisiert.</li>
+      <li>Alle Anstosszeiten sind in Schweizer Zeit angegeben.</li>
+      <li>Bei Punktegleichstand in der Rangliste entscheiden die Volltreffer.</li>
+      <li>Kein Geld, keine Einsätze, keine Auszahlungen. Gespeichert werden nur Benutzername, Passwort (nur als sicherer Hash) und deine Tipps.</li>
+    </ul></div>`;
 }
 
 // ---------------------------------------------------------------- Animation bei richtigem Tipp
@@ -353,7 +414,7 @@ function countUp(el, target) {
 function confetti(canvas) {
   const ctx = canvas.getContext("2d");
   const W = (canvas.width = innerWidth), H = (canvas.height = innerHeight);
-  const colors = ["#3fd0ff", "#1747d1", "#ffc83d", "#ffffff", "#7ea6ff"];
+  const colors = ["#e3b955", "#ffffff", "#a9cdb9", "#2f7a5c", "#f4ead3"];
   const parts = Array.from({ length: 180 }, () => ({
     x: W / 2, y: H / 2.2, r: 4 + Math.random() * 5,
     vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 16 - 4,

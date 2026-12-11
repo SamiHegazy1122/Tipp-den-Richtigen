@@ -112,9 +112,9 @@ class DemoProvider:
             o1, ox, o2 = _rand_odds(rng)
             live = n == 0
             conn.execute(
-                """INSERT OR IGNORE INTO fixtures (id, league_id, season, round, kickoff, status, elapsed,
+                """INSERT INTO fixtures (id, league_id, season, round, kickoff, status, elapsed,
                    home_name, home_logo, away_name, away_logo, goals_home, goals_away, odd_home, odd_draw, odd_away)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
                 (start_id + n, league_id, 2026, "Demo-Runde", _iso(base + delta if not live else _now() + delta),
                  "1H" if live else "NS", 38 if live else None, home, CREST.get(home), away, CREST.get(away),
                  1 if live else None, 0 if live else None, o1, ox, o2),

@@ -6,8 +6,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # --- Allgemein -------------------------------------------------------------
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-bitte-aendern")
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip()  # leer = wird einmalig erzeugt und in der DB gespeichert
 DATABASE = os.getenv("DATABASE", os.path.join(os.path.dirname(__file__), "tippspiel.db"))
+# Live (Vercel + Neon): Postgres-Verbindung. Leer = lokale SQLite-Datei (DATABASE).
+DATABASE_URL = (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "").strip()
+# Auf Vercel läuft jede Anfrage einzeln (kein Dauer-Prozess) -> Abgleich passiert bei Seitenaufrufen + Cron
+SERVERLESS = bool(os.getenv("VERCEL"))
+CRON_SECRET = os.getenv("CRON_SECRET", "").strip()
 TIMEZONE = "Europe/Zurich"
 
 # Datenquelle für Spiele und Resultate:

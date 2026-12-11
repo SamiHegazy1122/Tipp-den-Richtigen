@@ -1,4 +1,9 @@
-"""SQLite-Datenbank (ohne ORM, damit alles gut nachvollziehbar bleibt)."""
+"""Datenbank ohne ORM: lokal SQLite (Datei), live Postgres (z. B. Neon auf Vercel).
+
+Ist DATABASE_URL (oder POSTGRES_URL) gesetzt, wird Postgres verwendet, sonst die SQLite-Datei.
+Der übrige Code schreibt einfaches SQL mit ?-Platzhaltern; die Umwandlung für Postgres passiert hier.
+"""
+import re
 import sqlite3
 
 from flask import g
@@ -10,12 +15,13 @@ CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     username      TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
-    created_at    TEXT DEFAULT CURRENT_TIMESTAMP
+    created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
+    last_login    TEXT
 );
 
 -- Spiele werden aus der API geladen und hier gespeichert
 CREATE TABLE IF NOT EXISTS fixtures (
-    id          INTEGER PRIMARY KEY,      -- Fixture-ID von API-Football
+    id          BIGINT PRIMARY KEY,       -- Spiel-ID der Datenquelle
     league_id   INTEGER NOT NULL,
     season      INTEGER,
     round       TEXT,
@@ -32,7 +38,7 @@ CREATE TABLE IF NOT EXISTS fixtures (
 CREATE TABLE IF NOT EXISTS tips (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER NOT NULL REFERENCES users(id),
-    fixture_id  INTEGER NOT NULL REFERENCES fixtures(id),
+    fixture_id  BIGINT NOT NULL REFERENCES fixtures(id),
     tip_home    INTEGER NOT NULL,
     tip_away    INTEGER NOT NULL,
     quote       REAL NOT NULL,            -- Quote beim Abgeben des Tipps
@@ -50,6 +56,92 @@ CREATE TABLE IF NOT EXISTS api_cache (
 );
 """
 
+# Spalten, die in älteren Datenbanken noch fehlen können (werden beim Start ergänzt)
+MIGRATIONS = [("users", "last_login", "TEXT")]
+
+
+def is_postgres():
+    return bool(config.DATABASE_URL)
+
+
+# ---------------------------------------------------------------- Postgres-Adapter
+class Row(dict):
+    """Zeile, die wie sqlite3.Row funktioniert: row["spalte"], row[0] und dict(row)."""
+
+    def __init__(self, names, values):
+        super().__init__(zip(names, values))
+        self._values = tuple(values)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+class PgCursor:
+    def __init__(self, cur):
+        self._cur = cur
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+    def _wrap(self, values):
+        return Row([c.name for c in self._cur.description], values)
+
+    def fetchone(self):
+        values = self._cur.fetchone()
+        return None if values is None else self._wrap(values)
+
+    def fetchall(self):
+        return [self._wrap(v) for v in self._cur.fetchall()]
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+def to_postgres(sql):
+    """?-Platzhalter -> %s, SQLite-Schema -> Postgres-Schema."""
+    sql = sql.replace("%", "%%").replace("?", "%s")
+    sql = re.sub(r"INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY", sql)
+    return sql
+
+
+class PgConnection:
+    def __init__(self, url):
+        import psycopg  # nur nötig, wenn Postgres verwendet wird
+
+        self._conn = psycopg.connect(url, autocommit=False, connect_timeout=10)
+
+    def execute(self, sql, params=()):
+        cur = self._conn.cursor()
+        cur.execute(to_postgres(sql), tuple(params) if params else None)
+        return PgCursor(cur)
+
+    def executescript(self, script):
+        for statement in script.split(";"):
+            if statement.strip():
+                self._conn.execute(to_postgres(statement).replace("%%", "%"))
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+
+# ---------------------------------------------------------------- Öffentliche Funktionen
+def connect(path=None):
+    if is_postgres() and path is None:
+        return PgConnection(config.DATABASE_URL)
+    conn = sqlite3.connect(path or config.DATABASE, timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
 
 def get_db():
     if "db" not in g:
@@ -57,21 +149,26 @@ def get_db():
     return g.db
 
 
-def connect(path=None):
-    conn = sqlite3.connect(path or config.DATABASE)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
-
-
 def close_db(_exc=None):
     db = g.pop("db", None)
     if db is not None:
+        if _exc is not None and hasattr(db, "rollback"):
+            db.rollback()
         db.close()
+
+
+def _columns(conn, table):
+    if isinstance(conn, PgConnection):
+        rows = conn.execute("SELECT column_name FROM information_schema.columns WHERE table_name=?", (table,))
+        return {r["column_name"] for r in rows}
+    return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
 
 
 def init_db(conn=None):
     conn = conn or connect()
     conn.executescript(SCHEMA)
+    for table, column, kind in MIGRATIONS:
+        if column not in _columns(conn, table):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     conn.commit()
     return conn
