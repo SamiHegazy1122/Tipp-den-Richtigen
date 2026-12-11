@@ -96,6 +96,7 @@ async function loadMe() {
   state.me = me;
   $("#me-points").textContent = me.points;
   $("#me-name").textContent = me.user.username;
+  $("#admin-tab").hidden = !me.is_admin;
   $("#me-rank").textContent = me.rank.name;
   $("#me-rank").title = me.rank.next ? `Noch ${me.rank.next.min - me.points} Punkte bis ${me.rank.next.name}` : "Höchster Rang erreicht";
   $("#rank-bar").style.width = `${me.rank.progress * 100}%`;
@@ -103,7 +104,7 @@ async function loadMe() {
 }
 
 // ---------------------------------------------------------------- Router
-const routes = { ligen: renderHome, liga: renderFixtures, tipps: renderTips, rangliste: renderLeaderboard, info: renderInfo };
+const routes = { ligen: renderHome, liga: renderFixtures, tipps: renderTips, rangliste: renderLeaderboard, info: renderInfo, admin: renderAdmin };
 
 function route() {
   clearInterval(state.pollTimer);
@@ -351,6 +352,52 @@ async function renderLeaderboard() {
     <h2>Alle Ränge</h2>
     <div class="ranks">${state.config.ranks.map((k) =>
       `<span class="${k.name === state.me.rank.name ? "current" : ""}">${esc(k.name)} ab ${k.min}</span>`).join("")}</div>`;
+}
+
+// ---------------------------------------------------------------- Ansicht: Admin
+// Nur für Benutzer in ADMIN_USERS. Passwörter sind gehasht: anzeigen geht nicht, nur neu setzen.
+async function renderAdmin() {
+  view.innerHTML = `<p class="empty">Konten werden geladen …</p>`;
+  let data;
+  try { data = await api("/api/admin/users"); } catch (err) {
+    view.innerHTML = `<p class="empty">${esc(err.message)}</p>`;
+    return;
+  }
+  const when = (v) => (v ? fmtShort.format(new Date(v.includes("T") || v.endsWith("Z") ? v : v.replace(" ", "T") + "Z")) : "–");
+  view.innerHTML = `
+    <h1>Admin: Konten</h1>
+    <p class="lead">${data.users.length} Konten gespeichert in ${esc(data.database)}.
+      Passwörter sind verschlüsselt gespeichert und können nur neu gesetzt werden.</p>
+    ${data.temp_db ? `<p class="admin-warn">Achtung: Keine dauerhafte Datenbank verbunden. Konten gehen beim nächsten Neustart verloren.</p>` : ""}
+    <table class="table admin-table">
+      <thead><tr><th>Benutzer</th><th>Registriert</th><th>Letzter Login</th><th class="num">Tipps</th><th class="num">Punkte</th><th>Aktionen</th></tr></thead>
+      <tbody>${data.users.map((u) => `<tr data-id="${u.id}" data-name="${esc(u.username)}" class="${u.me ? "is-me" : ""}">
+        <td><b>${esc(u.username)}</b>${u.is_admin ? " (Admin)" : ""}</td>
+        <td>${when(u.created_at)}</td><td>${when(u.last_login)}</td>
+        <td class="num">${u.tips}</td><td class="num">${u.points}</td>
+        <td class="admin-actions">
+          <input type="text" placeholder="Neues Passwort" minlength="6" autocomplete="off" aria-label="Neues Passwort für ${esc(u.username)}">
+          <button class="btn btn-small" data-action="pw">Setzen</button>
+          ${u.me ? "" : `<button class="btn btn-small btn-danger" data-action="del">Löschen</button>`}
+        </td></tr>`).join("")}</tbody>
+    </table>`;
+  view.querySelectorAll(".admin-table button").forEach((btn) => btn.addEventListener("click", async () => {
+    const row = btn.closest("tr");
+    const { id, name } = row.dataset;
+    try {
+      if (btn.dataset.action === "pw") {
+        const pw = $("input", row).value;
+        await api(`/api/admin/users/${id}/password`, { method: "POST", body: { password: pw } });
+        $("input", row).value = "";
+        toast(`Neues Passwort für ${name} gesetzt`);
+      } else {
+        if (!confirm(`Konto „${name}" mit allen Tipps endgültig löschen?`)) return;
+        await api(`/api/admin/users/${id}`, { method: "DELETE" });
+        toast(`${name} gelöscht`);
+        renderAdmin();
+      }
+    } catch (err) { toast(err.message, true); }
+  }));
 }
 
 // ---------------------------------------------------------------- Ansicht: So geht's
