@@ -328,3 +328,10 @@ h1, h2, h3 { font-family: var(--head-font); font-stretch: 88%; letter-spacing: -
   .goal .ball { transform: translate(128px, 52px); }
 }
 .muted { color: var(--muted); font-weight: 400; font-size: .8em; }
+
+/* Admin */
+.admin-warn { background: #fdecea; color: #8a1f17; border: 1px solid #f3c2bc; border-radius: 8px; padding: .75rem 1rem; }
+.admin-actions { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.admin-actions input { font: inherit; font-size: .9rem; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; width: 9.5rem; }
+.btn-danger { background: #b3261e; }
+@media (max-width: 720px) { .admin-table { display: block; overflow-x: auto; } }
