@@ -8,6 +8,7 @@ import secrets
 import time
 from datetime import timedelta
 from functools import wraps
+from urllib.parse import parse_qsl, urlencode
 
 from flask import Flask, jsonify, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -37,7 +38,26 @@ def secret_key():
         conn.close()
 
 
+def restore_vercel_path(wsgi_app):
+    """Stellt die ursprüngliche Adresse wieder her, die vercel.json als ?__path=... mitschickt.
+
+    Vercel startet je nach Erkennung app.py direkt oder api/index.py. In beiden Fällen kommt
+    die Anfrage als /api/index?__path=/... an – ohne diese Korrektur gibt es überall "Not Found".
+    """
+    def middleware(environ, start_response):
+        query = parse_qsl(environ.get("QUERY_STRING", ""), keep_blank_values=True)
+        original = next((v for k, v in query if k == "__path"), None)
+        if original is not None:
+            environ["PATH_INFO"] = "/" + original.lstrip("/")
+            environ["QUERY_STRING"] = urlencode([(k, v) for k, v in query if k != "__path"])
+        elif environ.get("PATH_INFO", "").rstrip("/") in ("/api/index", "/api/index.py"):
+            environ["PATH_INFO"] = "/"
+        return wsgi_app(environ, start_response)
+    return middleware
+
+
 app = Flask(__name__)
+app.wsgi_app = restore_vercel_path(app.wsgi_app)
 app.permanent_session_lifetime = timedelta(days=30)
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.getenv("COOKIE_SECURE", "1" if config.SERVERLESS else "0") == "1"  # live nur über https
