@@ -30,6 +30,8 @@ if SERVERLESS and not DATABASE_URL and not os.getenv("DATABASE"):
     DATABASE = "/tmp/tippspiel.db"
 TEMP_DATABASE = SERVERLESS and not DATABASE_URL
 CRON_SECRET = os.getenv("CRON_SECRET", "").strip()
+# Admins: Benutzernamen mit Komma getrennt, z. B. ADMIN_USERS=Sami. Nur sie sehen den Admin-Tab.
+ADMIN_USERS = {n.strip().lower() for n in os.getenv("ADMIN_USERS", "").split(",") if n.strip()}
 TIMEZONE = "Europe/Zurich"
 
 # Datenquelle für Spiele und Resultate:

@@ -67,6 +67,22 @@ def login_required(fn):
     return wrapper
 
 
+def is_admin(username):
+    return bool(username) and username.lower() in config.ADMIN_USERS
+
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if "user_id" not in session:
+            return jsonify(error="Bitte zuerst einloggen"), 401
+        user = get_db().execute("SELECT username FROM users WHERE id=?", (session["user_id"],)).fetchone()
+        if not user or not is_admin(user["username"]):
+            return jsonify(error="Nur für Admins"), 403
+        return fn(*args, **kwargs)
+    return wrapper
+
+
 def error(msg, code=400):
     return jsonify(error=msg), code
 
@@ -154,7 +170,7 @@ def me():
                   f.home_name, f.away_name, f.goals_home, f.goals_away
            FROM tips t JOIN fixtures f ON f.id=t.fixture_id
            WHERE t.user_id=? AND t.points > 0 AND t.seen=0""", (uid,))]
-    return jsonify(user=dict(user), points=points, rank=scoring.rank_for(points),
+    return jsonify(user=dict(user), is_admin=is_admin(user["username"]), points=points, rank=scoring.rank_for(points),
                    stats=dict(stats), new_hits=new_hits)
 
 
@@ -260,6 +276,49 @@ def leaderboard():
            GROUP BY u.id ORDER BY points DESC, exact DESC, u.username LIMIT 100""").fetchall()
     return jsonify([{**dict(r), "place": i + 1, "rank": scoring.rank_for(r["points"]),
                      "me": r["id"] == session["user_id"]} for i, r in enumerate(rows)])
+
+
+# ---------------------------------------------------------------- Admin
+# Passwörter sind nur als Hash gespeichert und können nicht angezeigt, nur neu gesetzt werden.
+@app.get("/api/admin/users")
+@admin_required
+def admin_users():
+    rows = get_db().execute(
+        """SELECT u.id, u.username, u.created_at, u.last_login,
+                  COUNT(t.id) AS tips, COALESCE(SUM(t.points),0) AS points
+           FROM users u LEFT JOIN tips t ON t.user_id=u.id
+           GROUP BY u.id ORDER BY u.created_at DESC, u.id DESC""").fetchall()
+    return jsonify(users=[{**dict(r), "is_admin": is_admin(r["username"]), "me": r["id"] == session["user_id"]}
+                          for r in rows],
+                   temp_db=config.TEMP_DATABASE, database="Postgres" if config.DATABASE_URL else "SQLite")
+
+
+@app.post("/api/admin/users/<int:user_id>/password")
+@admin_required
+def admin_set_password(user_id):
+    password = (request.get_json(force=True) or {}).get("password") or ""
+    if len(password) < 6:
+        return error("Passwort: mindestens 6 Zeichen")
+    db = get_db()
+    if not db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone():
+        return error("Konto nicht gefunden", 404)
+    db.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(password), user_id))
+    db.commit()
+    return jsonify(ok=True)
+
+
+@app.delete("/api/admin/users/<int:user_id>")
+@admin_required
+def admin_delete_user(user_id):
+    if user_id == session["user_id"]:
+        return error("Das eigene Konto kann hier nicht gelöscht werden")
+    db = get_db()
+    if not db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone():
+        return error("Konto nicht gefunden", 404)
+    db.execute("DELETE FROM tips WHERE user_id=?", (user_id,))
+    db.execute("DELETE FROM users WHERE id=?", (user_id,))
+    db.commit()
+    return jsonify(ok=True)
 
 
 # ---------------------------------------------------------------- Regelmässiger Abgleich (Vercel Cron)
