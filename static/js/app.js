@@ -124,7 +124,6 @@ async function renderHome() {
   const done = tips.filter((t) => t.points != null);
   // Offene Tipps: laufende zuerst, dann nach Anpfiff aufsteigend
   open.sort((x, y) => (y.live - x.live) || x.kickoff.localeCompare(y.kickoff));
-  const shown = [...open, ...done.slice(0, 4)];
   const openByLeague = open.reduce((m, t) => ((m[t.league_id] = (m[t.league_id] || 0) + 1), m), {});
   const s = state.me.stats;
 
@@ -160,7 +159,13 @@ async function renderHome() {
         <div><b>${s.tendency || 0}</b><span>Tendenz</span></div>
         <div class="gold"><b>${state.me.points}</b><span>Punkte</span></div>
       </div>
-      ${shown.length ? `<div class="tip-cards">${shown.map(tipCard).join("")}</div>`
+      ${tips.length ? `
+        <h3 class="tip-group">Anstehende Spiele <span class="count">${open.length}</span></h3>
+        ${open.length ? `<div class="tip-cards">${open.map(tipCard).join("")}</div>`
+          : `<p class="empty">Keine offenen Tipps. Wähle unten eine Liga.</p>`}
+        <h3 class="tip-group">Bereits gespielt <span class="count">${done.length}</span></h3>
+        ${done.length ? `<div class="tip-cards">${done.slice(0, 6).map(tipCard).join("")}</div>`
+          : `<p class="empty">Noch kein getipptes Spiel ist fertig.</p>`}`
         : `<p class="empty">Noch keine Tipps. Wähle unten eine Liga und tippe dein erstes Spiel.</p>`}
     </section>
     <h2>Liga wählen</h2>
@@ -177,13 +182,13 @@ function tipCard(t) {
   } else {
     status = `<span class="time">${fmtShort.format(new Date(t.kickoff))}</span>`;
   }
-  return `<a class="tip-card ${t.live ? "is-live" : ""}" href="#liga/${t.league_id}">
+  return `<a class="tip-card ${t.live ? "is-live" : ""} ${t.points != null ? "done" : ""}" href="#liga/${t.league_id}">
     <div class="tip-league">${t.league_logo ? logo(t.league_logo, t.league || "") : ""}<span>${esc(t.league_code || t.league || "")}</span></div>
     <div class="tip-teams">
       <div class="tip-team">${plate(t.home_logo, t.home_name, "sm")}<span>${esc(t.home_name)}</span></div>
       <div class="tip-team">${plate(t.away_logo, t.away_name, "sm")}<span>${esc(t.away_name)}</span></div>
     </div>
-    <div class="tip-score"><small>Dein Tipp</small><b>${t.tip_home}:${t.tip_away}</b></div>
+    <div class="tip-score"><small>Dein Tipp</small><b>${t.tip_home}:${t.tip_away}</b><small>Quote ${t.quote.toFixed(2)}</small></div>
     <div class="tip-status">${status}</div>
   </a>`;
 }
@@ -305,19 +310,26 @@ function bindTipRow(row) {
 async function renderTips() {
   const tips = await api("/api/tips");
   const label = { exact: "Volltreffer", tendency: "Tendenz", wrong: "Daneben", void: "Abgesagt" };
-  view.innerHTML = `
-    <h1>Meine Tipps</h1>
-    <p class="lead">${state.me.stats.exact || 0} Volltreffer und ${state.me.stats.tendency || 0} richtige Tendenzen aus ${state.me.stats.total || 0} ausgewerteten Tipps.</p>
-    ${tips.length ? `<table class="table">
-      <thead><tr><th>Anpfiff</th><th>Spiel</th><th class="num">Tipp</th><th class="num">Resultat</th><th class="num">Quote</th><th class="num">Punkte</th></tr></thead>
-      <tbody>${tips.map((t) => `<tr>
+  const open = tips.filter((t) => t.points == null).sort((x, y) => (y.live - x.live) || x.kickoff.localeCompare(y.kickoff));
+  const done = tips.filter((t) => t.points != null);
+  const table = (rows, played) => `<table class="table">
+      <thead><tr><th>Anpfiff</th><th>Spiel</th><th class="num">Dein Tipp</th><th class="num">${played ? "Resultat" : "Stand"}</th><th class="num">Quote</th><th class="num">Punkte</th></tr></thead>
+      <tbody>${rows.map((t) => `<tr>
         <td>${fmtShort.format(new Date(t.kickoff))}<br><small>${esc(t.league_code ? `${t.league_code} · ${t.league}` : t.league)}</small></td>
         <td><div class="tbl-match">${plate(t.home_logo, t.home_name, "xs")}<span>${esc(t.home_name)}</span><span class="dash">–</span>${plate(t.away_logo, t.away_name, "xs")}<span>${esc(t.away_name)}</span></div></td>
         <td class="num"><b>${t.tip_home}:${t.tip_away}</b></td>
-        <td class="num">${t.goals_home != null ? `${t.goals_home}:${t.goals_away}` : "–"}</td>
+        <td class="num">${t.goals_home != null ? `${t.live ? `<span class="live-score">${t.goals_home}:${t.goals_away}</span>` : `${t.goals_home}:${t.goals_away}`}` : "–"}</td>
         <td class="num">${t.quote.toFixed(2)}</td>
-        <td class="num">${t.points != null ? `<span class="points-pill ${t.result_type}" title="${label[t.result_type]}">+${t.points}</span>` : "offen"}</td>
-      </tr>`).join("")}</tbody></table>`
+        <td class="num">${t.points != null ? `<span class="points-pill ${t.result_type}" title="${label[t.result_type]}">+${t.points}</span>` : t.live ? `<span class="live-badge">live</span>` : "offen"}</td>
+      </tr>`).join("")}</tbody></table>`;
+  view.innerHTML = `
+    <h1>Meine Tipps</h1>
+    <p class="lead">${state.me.stats.exact || 0} Volltreffer und ${state.me.stats.tendency || 0} richtige Tendenzen aus ${state.me.stats.total || 0} ausgewerteten Tipps.</p>
+    ${tips.length ? `
+      <h2>Anstehende Spiele <small class="muted">(${open.length})</small></h2>
+      ${open.length ? table(open, false) : `<p class="empty">Keine offenen Tipps. <a href="#ligen">Liga wählen</a></p>`}
+      <h2>Bereits gespielt <small class="muted">(${done.length})</small></h2>
+      ${done.length ? table(done, true) : `<p class="empty">Noch kein getipptes Spiel ist fertig.</p>`}`
       : `<div class="empty">Noch keine Tipps. <a href="#ligen">Wähle eine Liga</a> und tippe dein erstes Spiel.</div>`}`;
 }
 
@@ -459,6 +471,7 @@ async function start() {
   state.config = config;
   state.leagues = leagues;
   $("#demo-bar").hidden = !status.demo;
+  $("#db-bar").hidden = !status.temp_db;
   $("#auth").hidden = true;
   $("#app").hidden = false;
   route();

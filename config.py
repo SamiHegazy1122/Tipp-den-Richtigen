@@ -12,6 +12,10 @@ DATABASE = os.getenv("DATABASE", os.path.join(os.path.dirname(__file__), "tippsp
 DATABASE_URL = (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "").strip()
 # Auf Vercel läuft jede Anfrage einzeln (kein Dauer-Prozess) -> Abgleich passiert bei Seitenaufrufen + Cron
 SERVERLESS = bool(os.getenv("VERCEL"))
+# Ohne Postgres auf Vercel: SQLite nach /tmp (einziger beschreibbarer Ort). Daten gehen dort verloren -> Hinweis im Frontend.
+if SERVERLESS and not DATABASE_URL and not os.getenv("DATABASE"):
+    DATABASE = "/tmp/tippspiel.db"
+TEMP_DATABASE = SERVERLESS and not DATABASE_URL
 CRON_SECRET = os.getenv("CRON_SECRET", "").strip()
 TIMEZONE = "Europe/Zurich"
 
