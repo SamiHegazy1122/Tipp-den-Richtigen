@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 780" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#fff" stroke-width="3" stroke-opacity=".16">
+  <!-- Spielfeld-Linien (Draufsicht) -->
+  <rect x="40" y="40" width="1120" height="700"/>
+  <line x1="600" y1="40" x2="600" y2="740"/>
+  <circle cx="600" cy="390" r="95"/>
+  <circle cx="600" cy="390" r="5" fill="#fff" fill-opacity=".16"/>
+  <rect x="40" y="200" width="175" height="380"/>
+  <rect x="40" y="295" width="60" height="190"/>
+  <circle cx="157" cy="390" r="4" fill="#fff" fill-opacity=".16"/>
+  <path d="M215 330a95 95 0 0 1 0 120"/>
+  <rect x="985" y="200" width="175" height="380"/>
+  <rect x="1100" y="295" width="60" height="190"/>
+  <circle cx="1043" cy="390" r="4" fill="#fff" fill-opacity=".16"/>
+  <path d="M985 330a95 95 0 0 0 0 120"/>
+  <path d="M40 58a18 18 0 0 0 18-18M1142 40a18 18 0 0 0 18 18M1160 722a18 18 0 0 0-18 18M58 740a18 18 0 0 0-18-18"/>
+</svg>

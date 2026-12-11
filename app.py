@@ -87,7 +87,7 @@ def index():
 @app.get("/api/status")
 def status():
     return jsonify(demo=config.DEMO_MODE, source=config.DATA_SOURCE, requests_remaining=services.provider.remaining,
-                   last_sync=services.BACKGROUND["last_full_sync"])
+                   last_sync=services.BACKGROUND["last_full_sync"], temp_db=config.TEMP_DATABASE)
 
 
 # ---------------------------------------------------------------- Login
