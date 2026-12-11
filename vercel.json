@@ -1,21 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "api/index.py": {
-      "maxDuration": 60,
-      "includeFiles": "{static,templates,providers}/**"
-    }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index?__path=/$1"
-    }
-  ],
-  "crons": [
-    {
-      "path": "/api/cron",
-      "schedule": "17 5 * * *"
-    }
-  ]
+  "crons": [{ "path": "/api/cron", "schedule": "17 5 * * *" }]
 }

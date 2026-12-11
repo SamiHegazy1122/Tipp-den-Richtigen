@@ -38,6 +38,26 @@ def secret_key():
 
 
 app = Flask(__name__)
+
+
+def _vercel_path_fix(wsgi_app):
+    """Vercel startet app.py direkt. Falls eine alte Umleitung auf /api/index greift,
+    die ursprüngliche Adresse wiederherstellen statt "Not Found" zu zeigen."""
+    from urllib.parse import parse_qsl, urlencode
+
+    def middleware(environ, start_response):
+        query = parse_qsl(environ.get("QUERY_STRING", ""), keep_blank_values=True)
+        original = next((v for k, v in query if k == "__path"), None)
+        if original is not None:
+            environ["PATH_INFO"] = "/" + original.lstrip("/")
+            environ["QUERY_STRING"] = urlencode([(k, v) for k, v in query if k != "__path"])
+        elif environ.get("PATH_INFO", "").rstrip("/") in ("/api/index", "/api/index.py"):
+            environ["PATH_INFO"] = "/"
+        return wsgi_app(environ, start_response)
+    return middleware
+
+
+app.wsgi_app = _vercel_path_fix(app.wsgi_app)
 app.permanent_session_lifetime = timedelta(days=30)
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.getenv("COOKIE_SECURE", "1" if config.SERVERLESS else "0") == "1"  # live nur über https
