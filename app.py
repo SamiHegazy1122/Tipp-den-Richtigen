@@ -39,10 +39,10 @@ def secret_key():
 
 
 def restore_vercel_path(wsgi_app):
-    """Stellt die ursprüngliche Adresse wieder her, die vercel.json als ?__path=... mitschickt.
+    """Absicherung für alte Umleitungen auf /api/index?__path=/...
 
-    Vercel startet je nach Erkennung app.py direkt oder api/index.py. In beiden Fällen kommt
-    die Anfrage als /api/index?__path=/... an – ohne diese Korrektur gibt es überall "Not Found".
+    Vercel startet app.py heute direkt als Flask-App (ohne Rewrites in vercel.json).
+    Falls doch noch eine alte Umleitung greift, wird hier die ursprüngliche Adresse wiederhergestellt.
     """
     def middleware(environ, start_response):
         query = parse_qsl(environ.get("QUERY_STRING", ""), keep_blank_values=True)

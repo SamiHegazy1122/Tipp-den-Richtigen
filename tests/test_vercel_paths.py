@@ -1,26 +1,21 @@
-"""Vercel schickt jede Anfrage als /api/index?__path=/... – egal ob app.py oder api/index.py startet."""
-import importlib
-
+"""Vercel startet app.py direkt (Flask ohne Umleitungen). Alte /api/index-Adressen bleiben nutzbar."""
 import pytest
 
 
-@pytest.fixture(params=["app", "api.index"])
-def client(request, tmp_path, monkeypatch):
+@pytest.fixture
+def client(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    module = importlib.import_module(request.param)
-    return module.app.test_client()
+    from app import app
+    return app.test_client()
 
 
-def test_startseite(client):
-    assert client.get("/api/index?__path=/").status_code == 200
-    assert client.get("/api/index").status_code == 200
-
-
-def test_api_und_static(client):
-    assert client.get("/api/index?__path=/api/status").status_code == 200
-    assert client.get("/api/index?__path=/static/css/style.css").status_code == 200
-
-
-def test_ohne_umleitung(client):
+def test_direkte_adressen(client):
     assert client.get("/").status_code == 200
+    assert client.get("/api/status").status_code == 200
+    assert client.get("/static/css/style.css").status_code == 200
+
+
+def test_alte_umleitung_funktioniert_noch(client):
+    assert client.get("/api/index").status_code == 200
+    assert client.get("/api/index?__path=/api/status").status_code == 200
     assert client.get("/api/index?__path=/gibtsnicht").status_code == 404
