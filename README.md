@@ -12,7 +12,7 @@ Beim allerersten Start die App ein paar Minuten laufen lassen: Die Spiele sind n
 ## Live auf Vercel (mit Datenbank für die Logins)
 
 1. Auf [vercel.com](https://vercel.com) mit GitHub anmelden → **Add New → Project** → dieses Repository importieren → **Deploy**.
-2. Im Projekt: **Storage → Create Database → Neon (Postgres)** → mit dem Projekt verbinden. Vercel setzt `DATABASE_URL` automatisch, die Tabellen legt die App selbst an.
+2. Im Projekt: **Storage** → **Supabase** oder **Neon** (beides Postgres) → mit dem Projekt verbinden (Production und Preview). Vercel setzt die Adresse (`POSTGRES_URL`, auch mit Präfix wie `STORAGE_POSTGRES_URL`) automatisch, die App findet sie selbst und legt die Tabellen an. Danach **Redeploy**.
 3. Optional unter **Settings → Environment Variables**: `CRON_SECRET` (beliebiges Passwort) und `SECRET_KEY`. Danach **Redeploy**.
 
 Ab dann wird jeder Push automatisch veröffentlicht. Vercel holt die Spieldaten einmal täglich per Cron (`/api/cron`).
